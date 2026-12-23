@@ -31,7 +31,8 @@ def main():
                 'NOTICE.md', 'ACKNOWLEDGEMENTS.md', 'index.cjs'}
     require(required <= expected and meta['main'] == 'index.cjs', 'Missing entry point or docs')
     tracked = subprocess.check_output(['git', 'ls-files', '-z']).decode().split('\0')
-    require(expected <= set(tracked), 'All packaged files must be tracked')
+    generated = {str(f.with_suffix('.cjs').as_posix()) for f in Path('views').glob('*.jsx') if f.as_posix() in tracked}
+    require(expected <= set(tracked) | generated, 'All packaged files must be tracked')
     for name in expected:
         require(not name.startswith('.') and '..' not in Path(name).parts, name)
         require(Path(name).is_file() and not Path(name).is_symlink(), name)

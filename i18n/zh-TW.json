@@ -476,5 +476,7 @@
   "Keep at least one ship of each form": "每種形態至少保留一艘",
   "Keep at least one of each item": "每種裝備至少保留一件",
   "Warn before losing a ship at or above the selected level": "損失達到指定等級的艦娘前提醒",
-  "Warn before losing equipment improved to ★6 or higher": "損失 ★6 及以上的裝備前提醒"
+  "Warn before losing equipment improved to ★6 or higher": "損失 ★6 及以上的裝備前提醒",
+  "Request Verifier is on, but protection is unavailable. Game actions may go through without a warning.": "防誤操作已開啟，但暫時無法攔截請求。遊戲操作可能會直接生效，不會跳出警告。",
+  "Request Verifier is monitoring game requests again.": "防誤操作已恢復監控遊戲請求。"
 }
