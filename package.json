@@ -1,6 +1,6 @@
 {
   "name": "poi-plugin-request-verifier",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Warns you before unintended actions.",
   "main": "index.cjs",
   "poiPlugin": {
