@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0
+
+- First stable release, with installation through poi’s plugin manager.
+- Retained the accepted beta’s warnings, keep rules, leveling restrictions, five languages and saved settings.
+- Restricted the production package to poi’s managed plugin installation directory.
+
 ## 1.0.0-beta.2
 
 - Fixed the plugin name and shield icon in poi’s selected-plugin header.

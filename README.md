@@ -2,7 +2,7 @@
 
 English · [简体中文](README.zh-CN.md)
 
-**1.0.0-beta.2 · Prerelease candidate**
+**1.0.0**
 
 The interface follows poi’s language setting. English is used if a translation is unavailable.
 
@@ -10,9 +10,13 @@ Request Verifier checks supported actions before the game sends them. It can war
 
 ## Compatibility
 
-This beta supports the original Windows x64 build of poi 12.0.1 with Electron 44.0.0. The plugin checks the exact application archive at startup. The multilingual layout still needs verification inside poi.
+This release supports the original Windows x64 build of poi 12.0.1 with Electron 44.0.0. The plugin checks the exact application archive at startup. Display across all languages and layouts has not been verified inside poi.
 
-If upgrading from an earlier test build, disable it first and close poi before replacing it. Saved Request Verifier settings are retained. You may need to set poi’s own plugin enable, favorite and window preferences again.
+## Installation
+
+In poi, open **Settings → Plugins**, enter `poi-plugin-request-verifier` under **Install directly from npm**, and select **Install**. Enable the plugin if needed.
+
+If upgrading from a manually installed beta in `plugins-extra`, disable the old plugin and close poi. Move the old package folder out of `plugins-extra/node_modules` before installing through poi. Keep your poi settings intact. Saved Request Verifier settings are retained. Poi’s own plugin preferences may need to be selected again if upgrading from the first beta.
 
 ## Getting started
 

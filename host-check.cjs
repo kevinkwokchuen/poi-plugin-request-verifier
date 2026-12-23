@@ -6,7 +6,7 @@ const expectedHash='0b8f90e489f400a3659daeb639800cdfed85c93171c40fa7fce9edb364cb
 const homepage='https://play.games.dmm.com/game/kancolle';
 const pluginName='poi-plugin-request-verifier';
 function contextOk(win,proc,dirname){
- try{return win.isMain===true&&[false,undefined].includes(win.isSafeMode)&&win.POI_VERSION==='12.0.1'&&proc.type==='renderer'&&proc.platform==='win32'&&proc.arch==='x64'&&proc.versions.electron==='44.0.0'&&typeof win.PLUGIN_EXTRA_PATH==='string'&&path.resolve(dirname)===path.resolve(win.PLUGIN_EXTRA_PATH,'node_modules',pluginName);}catch{return false;}
+ try{return win.isMain===true&&[false,undefined].includes(win.isSafeMode)&&win.POI_VERSION==='12.0.1'&&proc.type==='renderer'&&proc.platform==='win32'&&proc.arch==='x64'&&proc.versions.electron==='44.0.0'&&typeof win.PLUGIN_PATH==='string'&&path.isAbsolute(win.PLUGIN_PATH)&&path.resolve(dirname)===path.resolve(win.PLUGIN_PATH,'node_modules',pluginName);}catch{return false;}
 }
 function uniqueView(win,store){
  try{
