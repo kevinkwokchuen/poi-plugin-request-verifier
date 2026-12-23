@@ -1,0 +1,13 @@
+# Changelog
+
+## 1.0.0-beta.1
+
+Initial beta.
+
+- Warnings for supported sortie, advance, expedition, ship and equipment disposal, modernization, improvement and consumable actions.
+- Configurable keep rules for ships and equipment, selected rare equipment and equipment farming.
+- Optional leveling formation and retreat restrictions.
+- Five interface languages: English, Simplified Chinese, Traditional Chinese, Japanese and Korean.
+- Responsive settings layout and shield icon.
+
+This beta supports the original Windows x64 build of poi 12.0.1 with Electron 44.0.0. Saury Reserve is unavailable in this version.

@@ -1,0 +1,266 @@
+'use strict'
+const fleet=require('./projection.cjs')
+const asset=require('./asset-projection.cjs')
+const {fromStore}=require('./master-data.cjs')
+const {participants,eventMaps}=require('./combined.cjs')
+const R=require('./request-interpreter.cjs')
+const {evaluateAction}=require('./engine.cjs')
+const {createRuntimeState,PORT,GEAR,REQUIRE,readPaths}=require('./runtime-state.cjs')
+const extra=require('./runtime-evidence.cjs')
+const policy=require('./player-settings.cjs')
+const monitor=require('./sortie-monitor.cjs')
+const targets=Object.freeze({
+  '/kcsapi/api_req_map/start':R.START,
+  '/kcsapi/api_req_mission/start':R.EXP_ACTION,
+  '/kcsapi/api_req_kousyou/destroyship':R.SHIP_ACTION,
+  '/kcsapi/api_req_kousyou/destroyitem2':R.GEAR_ACTION,
+  '/kcsapi/api_req_kaisou/powerup':R.MOD_ACTION,
+  '/kcsapi/api_req_kousyou/remodel_slot':R.IMP_ACTION,
+  '/kcsapi/api_req_quest/clearitemget':R.QUEST_ACTION,
+  '/kcsapi/api_req_member/itemuse':R.ITEM_ACTION,
+  [monitor.NEXT]:R.ADVANCE
+})
+const routes=Object.freeze(['/kcsapi/api_req_map/start',fleet.CHART,'/kcsapi/api_get_member/mapinfo',PORT,
+  '/kcsapi/api_get_member/mission','/kcsapi/api_get_member/practice','/kcsapi/api_req_member/get_practice_enemyinfo',
+  '/kcsapi/api_get_member/material','/kcsapi/api_get_member/ndock','/kcsapi/api_get_member/unsetslot','/kcsapi/api_get_member/preset_deck',...Object.keys(targets).slice(1).filter(path=>path!==monitor.NEXT),GEAR,REQUIRE,extra.QUEST,extra.ITEMS,extra.DETAIL,monitor.NEXT])
+const member=v=>typeof v==='string'&&/^[1-9][0-9]{0,15}$/.test(v)?v:
+  Number.isSafeInteger(v)&&v>0?String(v):null
+
+const updates=require('./inventory-update.cjs')
+const copyRules=require('./copy-rules.cjs');
+// The validated action already includes the powerup retention default.
+function gearCopyApplies(action){
+ return copyRules.gear.actions.includes(action.action)&&
+  !(action.valid===true&&[R.SHIP_ACTION,R.MOD_ACTION].includes(action.action)&&action.discard==='RETAIN');
+}
+// Depend only on protections registered for this action. An unscoped
+// caller keeps the original requirement for all configured copies.
+function copyScope(s,action){
+ if(!s||!action?.valid)return s;
+ const ship=s.SHIP_COPY&&copyRules.ship.actions.includes(action.action);
+ const gear=s.GEAR_COPY&&gearCopyApplies(action);
+ return {...s,SHIP_COPY:ship,GEAR_COPY:gear,shipCopies:ship?s.shipCopies:[],gearCopies:gear?s.gearCopies:[]};
+}
+
+const account=state=>member(state?.info?.basic?.api_member_id)
+const {plan}=require('./leveling.cjs')
+function createFleet(store){
+  let identity=account(store.getState()),events=[],pending=null,version=0,changing=false
+  let retreatVisit=null
+  let producer=null,conflict=false,released=null,departure=null,map=null
+  const evidence=createRuntimeState()
+  // An already logged-in account can have an equipment index from before On.
+  // Its identity must stay stable through the first matched home port.
+  let existing=identity?store.getState().info?.equips:null
+  function reset(){
+    retreatVisit=null;departure=null;map=null;released=null;events=[];pending=null;producer=null;changing=false;conflict=false;version++
+    existing=null;identity=account(store.getState());evidence.reset()
+  }
+  function observe(){
+    const state=store.getState()
+    if(identity!==account(state)){
+      // Poi may publish the new account in Redux between the request and
+      // response events. Carry only the producer path and time across it.
+      const opening=producer
+      reset()
+      if(opening&&identity){
+        producer=opening;pending=opening.path;evidence.request(opening)
+      }
+      return false
+    }
+    evidence.observeStock(state)
+    return true
+  }
+  function ingest(kind,d){
+    const state=store.getState()
+    if(!observe()&&kind==='response'&&!producer)return false
+    // A navigation event can interleave with another read, a PORT, or
+    // a confirmed disposal. It must not consume that exchange's pairing.
+    if(readPaths.includes(d.path)||evidence.separateGear(kind,d.path)){
+      if(kind==='request'){
+        if(!evidence.request(d))reset()
+        return false
+      }
+      const ok=evidence.response(d,state)
+      version++
+      if(!evidence.status().synchronized){reset();return false}
+      if(d.path===routes[2])events=ok?eventMaps(d.body):[]
+      if(!pending&&!evidence.status().reading)changing=false
+      return ok
+    }
+    if(kind==='request'){
+      if(pending)reset()
+      pending=d.path
+      producer=[PORT,REQUIRE].includes(d.path)?{method:d.method,path:d.path,time:d.time}:null
+      if(d.path===PORT){events=[];map=null;retreatVisit=null}
+      if(d.path===routes[0]||d.path===monitor.NEXT){
+        retreatVisit=null
+        departure=targets[d.path]===released?.action?released.monitor:null
+        map=null
+      }
+      map=monitor.request(map,d)
+      evidence.request(d,targets[d.path]===released?.action?released:null)
+      released=null
+      return false
+    }
+    const paired=pending===d.path
+    pending=null;version++
+    if(producer){
+      conflict=member(d.body?.api_basic?.api_member_id)!==identity
+      producer=null
+      if(conflict){evidence.reset();return false}
+    }
+    const warm=existing&&d.path===PORT&&paired&&state.info?.equips===existing
+    existing=null
+    const ok=evidence.response(d,state,warm)
+    if(!paired||!evidence.status().synchronized){reset();return false}
+    if(d.path===routes[0]||d.path===monitor.NEXT){
+      map=departure&&ok?monitor.arrive(departure,state,d.body,d.path===routes[0]):null
+      // Retain the paired visit independently of later HP calculations.
+      // A battle update can invalidate the damage estimate without moving us.
+      const s=state.sortie,b=d.body
+      if(ok&&s?.currentNode===b?.api_no&&b&&
+         ((b.api_maparea_id===5&&b.api_mapinfo_no===2&&b.api_no===3&&s.sortieMapId==='52')||
+          (b.api_maparea_id===7&&b.api_mapinfo_no===5&&b.api_no===1&&s.sortieMapId==='75'))){
+        retreatVisit={key:visitKey(s),result:false}
+      }
+      departure=null
+    }else if(map)map=monitor.evidence(map,state,d)
+    if(retreatVisit&&d.path==='/kcsapi/api_req_sortie/battleresult')retreatVisit.result=true
+    changing=false
+    return !!ok||Object.hasOwn(targets,d.path)
+  }
+  // Only complete, account-matched sources can establish that a copy is gone.
+  // A partial Redux update alone must never edit the player's selections.
+  function inventory(path){
+    if(!identity||pending||changing||conflict||account(store.getState())!==identity)return null
+    const action=targets[path]
+    const remodeled=path==='/kcsapi/api_get_member/ship3'?evidence.status().remodeled:null
+    const ship=path===PORT||remodeled||action===R.SHIP_ACTION||action===R.MOD_ACTION
+    const gear=path===REQUIRE||path===GEAR||updates.managed.has(action)||remodeled
+    if(!ship&&!gear)return null
+    const state=evidence.read(store.getState())
+    if(!state.contextReady)return null
+    return {member:identity,remodeled,shipCopies:ship?state.assets.port:null,gearCopies:gear&&state.assets.gearEvidence&&!evidence.status().refitting?state.assets.gear:null}
+  }
+  // Only a valid dismantle can wait behind existing read-only requests.
+  // Bind the selected owned IDs to the same masters across the refresh.
+  function dismantleSelection(action){
+    if(action.action!==R.GEAR_ACTION||!action.valid||!identity||conflict||!evidence.status().synchronized)return null
+    const stock=store.getState()
+    if(account(stock)!==identity)return null
+    const items=action.ids.map(id=>stock.info.equips?.[id])
+    if(items.some((item,i)=>item?.api_id!==action.ids[i]||!asset.positive(item.api_slotitem_id)))return null
+    return JSON.stringify([identity,items.map(e=>[e.api_id,e.api_slotitem_id])])
+  }
+  function waitingForRead(){
+    const status=evidence.status()
+    return !status.refitting&&(pending===GEAR||!pending&&!changing&&status.reading)
+  }
+  function visitKey(s){
+    return JSON.stringify([s.sortieMapId,s.currentNode,s.spotHistory,s.sortieStatus,s.combinedFlag])
+  }
+  function leveling(p,request=false){
+    if(!identity||conflict||pending||changing)return null
+    const stock=store.getState(),rule=plan(stock.sortie,p.leveling)
+    if(!rule||account(stock)!==identity)return null
+    if(rule.retreat)return (request||retreatVisit?.result)&&retreatVisit?.key===visitKey(stock.sortie)?rule:null
+    return map&&!map.finished&&!map.phases&&monitor.current(map,stock)?rule:null
+  }
+  function assess(action,p){
+    if(!observe()||!identity||conflict||!action.valid||!Object.values(targets).includes(action.action))throw Error('IDENTITY')
+    const stock=store.getState()
+    if(changing||pending||evidence.status().reading)throw Error('REFRESH')
+    if(action.action===R.ADVANCE){
+      const gate=leveling(p,true)
+      if(gate?.retreat)return {verdict:{kind:'retreat',node:gate.retreat}}
+      const {data,verdict}=monitor.assess(map,stock,action,p.SORT01,p.skipTaiha22B,p.damageControl)
+      const state={assets:{master:fromStore(stock),port:data.ships??[]}}
+      const s=stock.sortie,r=stock.battle?.result,phase=stock.battle?._status
+      // A pending choice must still describe the same participants, phase,
+      // escape state, loadout and HP, even if both assessments are uncertain.
+      const participants=stock.info?.fleets?.map((d,i)=>s?.sortieStatus?.[i]&&[d?.api_id,
+        d?.api_ship?.map(id=>{
+          const ship=stock.info.ships?.[id]
+          return [id,ship?.api_ship_id,ship?.api_nowhp,ship?.api_maxhp,ship?.api_slot,ship?.api_slot_ex]
+        })])
+      const stamp=JSON.stringify([identity,version,s?.sortieMapId,s?.currentNode,s?.combinedFlag,
+        s?.sortieStatus,s?.spotHistory,s?.escapedPos,s?._toEscapeIdx,participants,
+        phase?.currentCell,phase?.time,phase?.battle?.packet?.length,phase?.result?.deckHp,
+        r?.valid,r?.time,r?.map,r?.mapCell,r?.rank,r?.combined,r?.deckShipId,r?.deckHp,data])
+      return {state,verdict,stamp}
+    }
+    let state=evidence.read(stock)
+    const settings=copyScope(policy.settings(p),action)
+    if(action.action===R.ITEM_ACTION){
+      settings.ITEM_USE=settings.ITEM_RIBBON=action.itemId===98?p.ribbonProtection:action.itemId===99&&p.sashProtection
+      settings.ITEM_GOAL=action.itemId===68&&settings.sauryEnabled
+    }
+    if(action.action===R.EXP_ACTION&&settings.EXPED01){
+      // Use the same committed fleet, owned ship and master values as Poi's
+      // expedition panel. This projection belongs to this request alone.
+      const status=evidence.status()
+      const bound=state.contextReady&&status.account==='BOUND'&&status.fullPorts>0&&
+        status.synchronized&&!status.refitting
+      const ships=bound?asset.indexedRows(stock.info?.ships,2048):null
+      const projection=fleet.projectFleetFacts(stock.info?.fleets,ships)
+      state={...state,projection,assets:{master:bound?fromStore(stock):null,
+        fleet:projection,port:asset.projectShipFacts(ships)},currentSupply:bound}
+    }
+    if(action.action===R.START){
+      // A stable selected deck can show positive damage even without a matched
+      // PORT. Uncorroborated stock can never clear a departure.
+      if(!state.projection){
+        const ships=asset.indexedRows(stock.info?.ships,2048)
+        const projection=fleet.projectFleetFacts(stock.info?.fleets,ships)
+        state={projection,commit:'UNKNOWN',flag:stock.sortie?.combinedFlag,
+          assets:{master:fromStore(stock),port:asset.projectShipFacts(ships)}}
+      }
+      const second=state.projection?.decks[1]
+      if(state.mode==='observed'&&second?.id===2&&second.slots[0]>0&&second.slots.length===6&&
+        second.mission?.[0]===0&&second.mission[1]===0&&(second.mission.length===2||second.mission[2]===0)&&
+        fleet.ordinaryStart(state.projection,action.deckId,action.areaId,action.mapId))state.ordinaryPort=true
+      if(state.flag>0&&state.projection){
+        state.participation=participants({...state,events},action)
+        if(state.commit!=='MATCH')state.participation={...state.participation,qualified:false,reason:'Unconfirmed fleet'}
+      }
+    }
+    const verdict=evaluateAction({action,state,settings})
+    const stamp=JSON.stringify([identity,version,state.projection,state.flag,state.mode,state.participation,
+      state.assets.port,state.assets.gear,state.assets.detail,state.assets.quest,state.assets.items,verdict])
+    return {state,verdict,stamp}
+  }
+  function retire(action){
+    // Approval does not prove consumption. Wait for the actual stock commit.
+    if(action.action===R.START)released={...action,monitor:monitor.start(store.getState(),action,evidence.read(store.getState()).assets)}
+    else if(action.action===R.ADVANCE)released={...action,monitor:map&&{...map,choice:action.cell}}
+    else released=updates.managed.has(action.action)?action:null
+    version++
+  }
+  return {leveling,retire,assess,reset,observe,ingest,inventory,dismantleSelection,waitingForRead,settingsChanged(){version++},
+    changing(){changing=true;version++},
+    // The monitor pairs the requested deck selector and owned roster
+    // with the matching response and Poi's committed HP, even after PORT expiry.
+    deckReady:()=>!!(identity&&!conflict&&!pending&&!changing&&map?.finished&&map.observedSlots&&
+      monitor.current(map,store.getState())),
+    refitting:()=>evidence.status().refitting,
+    sortieStatus(enabled,skipTerminal,damageControl){
+      const stock=store.getState()
+      if(!map||!identity||conflict||!monitor.current(map,stock))return null
+      if(!enabled)return 'Sortie in progress. Heavy damage check off.'
+      if(pending||changing||!map.finished&&!map.complete)return 'Sortie in progress. Tracking battle results.'
+      const {data}=monitor.assess(map,stock,{recovery:0,cell:null},true,skipTerminal,damageControl)
+      if(data.unknown)return 'Sortie in progress. HP unverified. Check before advancing.'
+      if(data.terminal)return (data.severe.length?'Heavy damage (大破). ':'Sortie in progress. ')+data.terminal
+      if(data.severe.length)return 'Heavy damage (大破). Retreat recommended.'
+      if(data.protection?.length)return 'Heavy damage (大破). Damage control equipped.'
+      return 'Sortie in progress. Monitoring fleet HP.'
+    },
+    equipmentReady:()=>evidence.status().gear,
+    ready:()=>{
+      const status=evidence.status()
+      return !!identity&&!conflict&&!pending&&!changing&&!status.reading&&status.port
+    },
+    account:()=>identity}
+}
+module.exports={createFleet,routes,targets,PORT,account}

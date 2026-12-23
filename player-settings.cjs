@@ -1,0 +1,189 @@
+'use strict';
+// Session-independent warning preferences. Request validity and evidence qualification remain independent.
+const ship=require('./ship-acquisition.cjs'), remodel=require('./remodel-opportunity.cjs');
+const acquisition=require('./equipment-acquisition.cjs');
+const {createHash}=require('node:crypto');
+const {freshFormations}=require('./leveling.cjs')
+const key='plugin.rv-axios06.playerPolicyV10',v9Key='plugin.rv-axios06.playerPolicyV9',v8Key='plugin.rv-axios06.playerPolicyV8',v7Key='plugin.rv-axios06.playerPolicyV7',v6Key='plugin.rv-axios06.playerPolicyV6',v5Key='plugin.rv-axios06.playerPolicyV5',v4Key='plugin.rv-axios06.playerPolicyV4',v3Key='plugin.rv-axios06.playerPolicyV3',previousKey='plugin.rv-axios06.playerPolicyV2',legacyKey='plugin.rv-axios06.playerPolicyV1';
+// Only a plugin update can enable the seasonal reserve. The clock,
+// saved settings and remote events cannot enable it.
+const SAURY_RESERVE_AVAILABLE=false;
+const legacyDefaults=()=>({SHIP01:true,SHIP01_EXACT:false,EQ01:false,SHIP03:false,shipLevelThreshold:10,EQ04:true,
+ shipTotalFloors:{},gearTotalFloors:{},shipAcquisitionSelection:{exact:[],families:[]},remodelOpportunitySelection:[],sauryFloor:0,shipCopies:[],gearCopies:[]});
+// The V5 key skipTaiha22B now governs all reviewed terminal moves. Retain the saved choice.
+const levelingDefaults=()=>({enabled:true,retreat52:false,retreat75:false,formations:freshFormations()});
+const defaults=()=>({...legacyDefaults(),leveling:levelingDefaults(),SORT01:true,skipTaiha22B:true,damageControl:true,SORTIE_SUPPLIES:true,EXPED01:true,ribbonProtection:true,sashProtection:true,
+ sauryEnabled:false,shipProtection:true,gearProtection:true,SHIP07:true,maruyuProtection:true,deProtection:true,
+ hpMaterialProtection:true,remodelProtection:true,EQ02:true,protectedEquipmentExcluded:[],uncertainConsumption:true,gearKeepAll:[]});
+const toggles=['SHIP01','SHIP01_EXACT','EQ01','SHIP03','EQ04','SORT01','skipTaiha22B','damageControl','SORTIE_SUPPLIES','EXPED01','ribbonProtection','sashProtection',
+ 'sauryEnabled','shipProtection','gearProtection','SHIP07','maruyuProtection','deProtection','hpMaterialProtection','remodelProtection','EQ02','uncertainConsumption'];
+const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&[Object.prototype,null].includes(Object.getPrototypeOf(x));
+const int=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
+const exact=(x,keys)=>obj(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+function floors(x){return obj(x)&&Object.keys(x).length<=4096&&Object.entries(x).every(([k,v])=>/^[1-9]\d{0,8}$/.test(k)&&int(v,1,4096));}
+function copies(x){return Array.isArray(x)&&x.length<=4096&&x.every(r=>exact(r,['id','master'])&&int(r.id,1,Number.MAX_SAFE_INTEGER)&&int(r.master,1,999999999))&&new Set(x.map(r=>r.id)).size===x.length;}
+function validate(x){
+ if(!exact(x,Object.keys(defaults()))||!toggles.every(k=>typeof x[k]==='boolean')||!int(x.shipLevelThreshold,1,999)||!int(x.sauryFloor,0,4096)||!floors(x.shipTotalFloors)||!floors(x.gearTotalFloors))return null;
+ const l=x.leveling,expected=freshFormations();
+ if(!exact(l,['enabled','retreat52','retreat75','formations'])||typeof l.enabled!=='boolean'||typeof l.retreat52!=='boolean'||typeof l.retreat75!=='boolean'||
+    !exact(l.formations,Object.keys(expected))||!Object.keys(expected).every(map=>
+      exact(l.formations[map],Object.keys(expected[map]))&&Object.values(l.formations[map]).every(v=>
+        Array.isArray(v)&&v.length<=6&&new Set(v).size===v.length&&[...v].every(id=>int(id,1,6)))))return null;
+ if(!exact(x.shipAcquisitionSelection,['exact','families'])||!ship.selection(x.shipAcquisitionSelection)||!Array.isArray(x.remodelOpportunitySelection)||!x.remodelOpportunitySelection.every(r=>exact(r,['equipment','minCarriers'])||exact(r,['equipment','minCarriers','sources']))||!remodel.selection(x.remodelOpportunitySelection))return null;
+ if(!Array.isArray(x.gearKeepAll)||x.gearKeepAll.length>4096||new Set(x.gearKeepAll).size!==x.gearKeepAll.length||
+   !x.gearKeepAll.every(id=>int(id,1,999999999)))return null;
+ if(!copies(x.shipCopies)||!copies(x.gearCopies))return null;
+ if(x.sauryEnabled&&x.sauryFloor===0)return null;
+ if(!Array.isArray(x.protectedEquipmentExcluded)||x.protectedEquipmentExcluded.length>176||
+   new Set(x.protectedEquipmentExcluded).size!==x.protectedEquipmentExcluded.length||
+   !x.protectedEquipmentExcluded.every(id=>acquisition.classify(id)==='PROTECTED'))return null;
+ const raw=JSON.stringify(x);return raw.length<=120000?JSON.parse(raw):null;
+}
+// Store one global settings record and only the per-account copy lists.
+// A single serialized write keeps both parts of a panel edit together.
+const empty=()=>({shipCopies:[],gearCopies:[]});
+function accountKey(member){
+ if(!/^[1-9][0-9]{0,15}$/.test(String(member)))return null;
+ return createHash('sha256').update('rv-copies:'+member).digest('hex');
+}
+function stored(config,repair=false){
+ // Import only exact previous shapes. Preserve all earlier records for rollback.
+ const latest=config.get(key,null);
+ const v9=latest??config.get(v9Key,null);
+ const v8=v9??config.get(v8Key,null);
+ const v7=v8??config.get(v7Key,null);
+ const current=v7??config.get(v6Key,null);
+ const v5=current===null?config.get(v5Key,null):null;
+ const v4=current===null&&v5===null?config.get(v4Key,null):null;
+ const v3=current===null&&v5===null&&v4===null?config.get(v3Key,null):null;
+ const raw=current??v5??v4??v3??config.get(previousKey,null);
+ const v6Keys=Object.keys(defaults()).filter(k=>k!=='leveling');
+ const v5Keys=v6Keys.filter(k=>k!=='damageControl');
+ const v4Keys=v5Keys.filter(k=>k!=='skipTaiha22B');
+ const v3Keys=v4Keys.filter(k=>k!=='gearKeepAll');
+ const v2Keys=v3Keys.filter(k=>k!=='SORTIE_SUPPLIES');
+ if(raw===null){
+  // Pre-release V1 never recorded a copy owner. Preserve the old record,
+  // carry its global preferences forward, and never guess an owner.
+  const prior=config.get(legacyKey,null);
+  if(prior===null)return {global:defaults(),accounts:{}};
+  if(typeof prior!=='string'||prior.length>120000)return null;
+  let p;try{p=JSON.parse(prior)}catch{return null}
+  const old=Object.keys(legacyDefaults()),preCopy=old.filter(k=>!['shipCopies','gearCopies'].includes(k));
+  if(exact(p,old)||exact(p,preCopy))p={...defaults(),...p,sauryEnabled:p.sauryFloor>0};
+  if(exact(p,v2Keys))p.SORTIE_SUPPLIES=true;
+  if(exact(p,v3Keys))p.gearKeepAll=[];
+  if(exact(p,v4Keys))p.skipTaiha22B=true;
+  if(exact(p,v5Keys))p.damageControl=true;
+  if(exact(p,v6Keys))p.leveling=levelingDefaults();
+  if(!validate(p))return null;
+  return {global:{...p,...empty()},accounts:{}};
+ }
+ if(typeof raw!=='string'||raw.length>4000000)return null;
+ let data;try{data=JSON.parse(raw)}catch{return null}
+ if(current===null){
+  if(!exact(data?.global,v5!==null?v5Keys:v4!==null?v4Keys:v3!==null?v3Keys:v2Keys))return null;
+  if(v5===null&&v4===null){
+   if(v3===null)data.global.SORTIE_SUPPLIES=true;
+   data.global.gearKeepAll=[];
+  }
+  if(v5===null)data.global.skipTaiha22B=true;
+  data.global.damageControl=true;
+ }
+ if(v9===null&&v7!==null){
+  const prior=data?.global?.leveling;
+  if(!exact(prior,['retreat52','retreat75','formations']))return null;
+  // V7 had one flat 7-1 table. V8 had both maps and one ID per node.
+  const old=v8===null?{'7-1':prior.formations}:prior.formations;
+  const next=freshFormations();
+  if(!exact(old,v8===null?['7-1']:Object.keys(next)))return null;
+  for(const [map,nodes] of Object.entries(old)){
+   if(!exact(nodes,Object.keys(next[map])))return null;
+   for(const [node,id] of Object.entries(nodes)){
+    if(!int(id,0,6))return null;
+    if(id)next[map][node]=[id];
+   }
+  }
+  prior.formations=next;
+ }
+ // Preserve prior tab visibility and active masks. Keep the per-node
+ // choices and the two retreat switches independent of the master switch.
+ if(latest===null&&v7!==null){
+  const prior=data?.global?.leveling;
+  if(!exact(prior,['retreat52','retreat75','formations']))return null;
+  prior.enabled=true;
+ }
+ if(v7===null){
+  if(!exact(data?.global,v6Keys))return null;
+  data.global.leveling=levelingDefaults();
+ }
+ if(!exact(data,['global','accounts'])||!obj(data.accounts))return null;
+ for(const [k,v] of Object.entries(data.accounts)){
+  if(!/^[a-f0-9]{64}$/.test(k)||!exact(v,['shipCopies','gearCopies'])||!copies(v.shipCopies)||!copies(v.gearCopies))return null;
+ }
+ // Recovery is only for editing. Never arm from a repaired draft or
+ // replace an unreadable account map. Keep valid global choices intact.
+ if(!validate(data.global)){
+  if(!repair||!obj(data.global))return null;
+  const g=data.global,base=defaults();
+  for(const k of toggles)if(typeof g[k]!=='boolean')g[k]=base[k];
+  if(!int(g.shipLevelThreshold,1,999))g.shipLevelThreshold=base.shipLevelThreshold;
+  if(!int(g.sauryFloor,0,4096))g.sauryFloor=base.sauryFloor;
+  if(!g.sauryFloor)g.sauryEnabled=false;
+  if(!validate(g))return null;
+  data.recovering=true;
+ }
+ if(data.global.shipCopies.length||data.global.gearCopies.length)return null;
+ return data;
+}
+function read(config,member,repair=false){
+ try{
+  const data=stored(config,repair);
+  if(!data)return null;
+  return validate({...data.global,...data.accounts[accountKey(member)]});
+ }catch{return null}
+}
+async function writeVerified(config,draft,member,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))){
+ const p=validate(draft),id=accountKey(member);
+ if(!p||(!id&&(p.shipCopies.length||p.gearCopies.length)))return 'INVALID';
+ let raw;
+ try{
+  const data=stored(config,true);
+  if(!data)return 'WRITE_FAILED';
+  const {accounts}=data;
+  // A recovery draft can contain empty defaults for the current account.
+  // Preserve every account on this write. Normal edits resume after recovery.
+  if(id&&!data.recovering){
+   if(p.shipCopies.length||p.gearCopies.length)accounts[id]={shipCopies:p.shipCopies,gearCopies:p.gearCopies};
+   else delete accounts[id];
+  }
+  raw=JSON.stringify({global:{...p,...empty()},accounts});
+  if(raw.length>4000000)return 'INVALID';
+  config.set(key,raw);
+ }catch{return 'WRITE_FAILED'}
+ for(const ms of [0,100,250,500]){
+  if(ms)await wait(ms);
+  try{if(config.get(key,null)===raw)return 'SAVED'}catch{}
+ }
+ return 'READBACK_FAILED';
+}
+function settings(policy){const p=validate(policy);if(!p)return null;
+ // Route both lists through the same loss calculation, retaining independent opt-outs.
+ const gearKeepAll=p.gearProtection?p.gearKeepAll:[];
+ const rareEnabled=p.EQ02&&p.protectedEquipmentExcluded.length<176;
+ // Opt-outs apply to individual criteria. Request validity is checked separately.
+ return {...p,playerPolicyOptOut:true,ITEM_USE:p.ribbonProtection||p.sashProtection,ITEM_RIBBON:p.ribbonProtection||p.sashProtection,ITEM_GOAL:SAURY_RESERVE_AVAILABLE&&p.sauryEnabled,
+  SHIP05:p.shipProtection&&Object.keys(p.shipTotalFloors).length>0,
+  SHIP02:p.shipProtection&&(p.shipAcquisitionSelection.exact.length+p.shipAcquisitionSelection.families.length)>0,
+  SHIP_COPY:p.shipProtection&&p.shipCopies.length>0,
+  EQ06:p.gearProtection&&Object.keys(p.gearTotalFloors).length>0,GEAR_COPY:p.gearProtection&&p.gearCopies.length>0,
+  SHIP_REMODEL_OPPORTUNITY:p.remodelProtection&&remodel.selection(p.remodelOpportunitySelection).length>0,
+  SHIP07:p.SHIP07&&(p.maruyuProtection||p.deProtection||p.hpMaterialProtection),
+  gearKeepAll,rareEnabled,EQ02:rareEnabled||gearKeepAll.length>0,
+  SHIP08:p.uncertainConsumption,
+  sauryEnabled:SAURY_RESERVE_AVAILABLE&&p.sauryEnabled,
+  sauryFloor:SAURY_RESERVE_AVAILABLE&&p.sauryEnabled?p.sauryFloor:0,
+  protectedItemControls:Object.freeze([98,99]),playerSauryPolicy:true};
+}
+function stamp(config,member){const p=read(config,member);return p===null?null:JSON.stringify(p);}
+module.exports=Object.freeze({key,defaults,toggles,validate,read,writeVerified,settings,stamp,SAURY_RESERVE_AVAILABLE});
