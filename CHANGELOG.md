@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+- Rewrote the English and Simplified Chinese user guides.
+- Clarified that Saury Reserve is disabled because the saury event has ended.
+- No changes to plugin behavior or saved settings.
+
 ## 1.0.0
 
 - First stable release, with installation through poi’s plugin manager.
