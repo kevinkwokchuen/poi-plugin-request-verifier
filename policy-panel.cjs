@@ -3,16 +3,15 @@ const {t}=require('./locale.cjs'),L=require('./localized-hints.cjs');
 const React=require('react'),{store}=require('views/create-store'),{config}=require('views/env');
 const policy=require('./player-settings.cjs'),C=require('./selector-catalog.cjs'),UI=require('./ui-display.cjs');
 // Use current game master data and the local display catalogue.
-const fixtureNames=[];
 // The shortlist affects only the selector. Keep saved minimums and the full remodel graph intact.
 const farmingEquipment=new Set([
  26,51,58,121,50,266,87,68,99,122,93,238,106,129,28,315,30,41,138,21,
  88,105,466,63,3,8,17,261,24,27,40,47,86,94,96,102,124,164,173,267
 ]);
 // A display preference must not change a warning decision or the policy stamp.
-const hideLockedKey='plugin.rv-axios06.hideLocked';
+const {hideLockedKey,previousHideLocked,readPreference}=require('./settings-keys.cjs');
 function readHideLocked(){
- try{return config.get(hideLockedKey,false)===true}catch{return false}
+ try{return readPreference(config,hideLockedKey,previousHideLocked,false)===true}catch{return false}
 }
 const {indexedRows,projectShipFacts,gearFrom}=require('./asset-projection.cjs');
 // Local Poi artwork first. Only a visible ship may fall back to a remodel portrait
@@ -185,7 +184,7 @@ function PolicyPanel({busy,armed=false,inactive=false,member,canSave,onSave,onPo
   return e(ShipBanner,{key:[id,host,version].join(':'),id,host,version,offset:data.offsets?.[id]?.normal});
  }
  const catalog=React.useMemo(()=>C.catalog(data.ships,data.gear,data.ownedShips,data.ownedGear,UI),[data]);
- const grouped=React.useMemo(()=>C.groups(catalog,data.ownedShips,data.ownedGear,fixtureNames),[catalog,data]);
+ const grouped=React.useMemo(()=>C.groups(catalog,data.ownedShips,data.ownedGear),[catalog,data]);
  const equipIndex=React.useMemo(()=>equipmentIndex(catalog.gear),[catalog]);
  React.useEffect(()=>icons?.subscribeSlotitemIconMap?.(()=>setIconRevision(v=>v+1)),[]);
  const listRef=React.useRef(null);
@@ -239,7 +238,6 @@ function PolicyPanel({busy,armed=false,inactive=false,member,canSave,onSave,onPo
  const update=fn=>{if(!mayWrite())return;const next=fn(draftRef.current);draftRef.current=next;setDraft(next);onPolicyReady?.(false);return persist(next);};
  const set=(k,v)=>update(p=>({...p,[k]:v}));
  const selected=r=>tab==='ships'?Boolean(draft.shipTotalFloors[r.id]||draft.shipAcquisitionSelection.exact.includes(r.id)||draft.shipAcquisitionSelection.families.includes(r.family)):Boolean(draft.gearTotalFloors[r.id]||draft.gearKeepAll.includes(r.id));
- const labels={SHIP01:t("Keep at least one ship across all forms"),SHIP01_EXACT:t("Keep at least one ship of each form"),EQ01:t("Keep at least one of each item"),SHIP03:t("Warn before losing a ship at or above the selected level"),EQ04:t("Warn before losing equipment improved to ★6 or higher")};
  const box=(label,checked,change,disabled=false)=>e('label',{onClick:x=>x.stopPropagation?.()},e('input',{type:'checkbox',checked,onChange:x=>change(x.target.checked),disabled}),' '+label);
  const settingBox=(label,checked,change,disabled=false)=>box(label,checked,change,locked||disabled);
  const number=(label,value,onChange,max=4096,min=0,disabled=false)=>e('label',{onClick:x=>x.stopPropagation?.()},label,e('input',{key:String(value),type:'number',min,max,defaultValue:value,disabled:locked||disabled,onBlur:x=>{const raw=x.target.value,n=Number(raw);if(raw.trim()&&Number.isSafeInteger(n)&&n>=min&&n<=max){if(n!==value)return onChange(n)}else x.target.value=String(value)},onKeyDown:x=>{if(x.key==='Enter'){x.preventDefault();x.currentTarget.blur()}else if(x.key==='Escape'){x.currentTarget.value=String(value);x.currentTarget.blur()}}}));

@@ -1,17 +1,8 @@
 'use strict';
-// Exact isolated route only. Never writes or normalizes the request object.
-const TARGET='https://rv.invalid/kcsapi/api_req_map/start',START='SORTIE_START',
- NEXT='https://rv.invalid/kcsapi/api_req_map/next',ADVANCE='SORTIE_ADVANCE',
- GEAR='https://rv.invalid/kcsapi/api_req_kousyou/destroyitem2',SHIP='https://rv.invalid/kcsapi/api_req_kousyou/destroyship',
- EXP='https://rv.invalid/kcsapi/api_req_mission/start',EXP_ACTION='EXPEDITION_START',
- ITEM='https://rv.invalid/kcsapi/api_req_member/itemuse',ITEM_ACTION='ITEM_USE',QUEST='https://rv.invalid/kcsapi/api_req_quest/clearitemget',QUEST_ACTION='QUEST_CLAIM',IMP='https://rv.invalid/kcsapi/api_req_kousyou/remodel_slot',MOD='https://rv.invalid/kcsapi/api_req_kaisou/powerup',IMP_ACTION='IMPROVEMENT',GEAR_ACTION='GEAR_DISPOSAL',SHIP_ACTION='SHIP_DISPOSAL',MOD_ACTION='MODERNIZATION';
-function interpret(request){
- const action=request?.url===NEXT?ADVANCE:request?.url===GEAR?GEAR_ACTION:request?.url===SHIP?SHIP_ACTION:request?.url===MOD?MOD_ACTION:request?.url===IMP?IMP_ACTION:request?.url===QUEST?QUEST_ACTION:request?.url===ITEM?ITEM_ACTION:request?.url===EXP?EXP_ACTION:START;
- const invalid=reason=>Object.freeze({action,valid:false,reason});
- if(!request||request.method!=='post'||![TARGET,NEXT,GEAR,SHIP,MOD,IMP,QUEST,ITEM,EXP].includes(request.url)||typeof request.body!=='string'||request.body.length>1024)
-  return invalid('Unsupported or malformed offline request');
- return decodeFields(action,new URLSearchParams(request.body),v=>v==='RV_OFFLINE_TOKEN',v=>v==='RV_OFFLINE_SERIAL');
-}
+// Decode request fields without modifying the original request.
+const START='SORTIE_START',ADVANCE='SORTIE_ADVANCE',EXP_ACTION='EXPEDITION_START',
+ ITEM_ACTION='ITEM_USE',QUEST_ACTION='QUEST_CLAIM',IMP_ACTION='IMPROVEMENT',
+ GEAR_ACTION='GEAR_DISPOSAL',SHIP_ACTION='SHIP_DISPOSAL',MOD_ACTION='MODERNIZATION';
 // Shared structural decoding; the caller establishes its own credential boundary.
 function decodeFields(action,p,tokenOk,serialOk){
  // This function is also serialized into the existing game frame.
@@ -96,4 +87,4 @@ function csv(value){
  }
  return Object.freeze({action,valid:true,ids,discard});
 }
-module.exports=Object.freeze({interpret,decodeFields,TARGET,START,NEXT,ADVANCE,GEAR,SHIP,MOD,IMP,QUEST,ITEM,GEAR_ACTION,SHIP_ACTION,MOD_ACTION,IMP_ACTION,QUEST_ACTION,ITEM_ACTION,EXP,EXP_ACTION});
+module.exports=Object.freeze({decodeFields,START,ADVANCE,GEAR_ACTION,SHIP_ACTION,MOD_ACTION,IMP_ACTION,QUEST_ACTION,ITEM_ACTION,EXP_ACTION});

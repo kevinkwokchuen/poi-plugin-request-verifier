@@ -18,8 +18,8 @@ const strings=a=>Array.isArray(a)?a.filter(x=>typeof x==='string'):[];
 const strip=s=>String(s??'').replace(/^[A-Z][A-Z0-9_]*:\s*/,'');
 function notices(assessment){
  if(Array.isArray(assessment.presentationNotices))return assessment.presentationNotices;
- // Older bounded synthetic callers: retain conservative language from the available summary only.
- return String(assessment.summary??'').split(' | ').filter(s=>!/^Other enabled rules:|No objection|TEST intended/i.test(s)).map(s=>{
+ // Some assessments provide only a summary; retain conservative presentation in that case.
+ return String(assessment.summary??'').split(' | ').filter(s=>!/^Other enabled rules:|No objection/i.test(s)).map(s=>{
   const m=s.match(/^([A-Z][A-Z0-9_]*):/);return {ruleId:m?.[1]??'',status:assessment.status,summary:s,severe:[],uncertain:[]};
  });
 }
@@ -251,7 +251,7 @@ function messages(assessment,a,state){
    continue;
   }
   if(id==='ITEM_GOAL'&&a.itemId===68){
-   const floor=s.match(/(?:quest reserve|selected TEST possession)\s+(\d+)/i);
+   const floor=s.match(/quest reserve\s+(\d+)/i);
    add((risk?t("You’ll have fewer saury left than you set aside for quests."):t("RV can’t tell how many saury will remain. Check your quest reserve."))+(floor?' '+t("Quest reserve · {count}",{count:floor[1]}):''));
 
    continue;
@@ -271,7 +271,7 @@ function messages(assessment,a,state){
    add(t("This conversion may replace equipment improved to ★6 or higher."));continue;
   }
   if(id==='SHIP03'||id==='EQ04'){
-   const match=id==='SHIP03'?s.match(/Selected ship investment at\/above experimental Lv\d+:\s*(.+?)(?:;|\. Potential|$)/):s.match(/(?:Selected improved equipment:|improved attached equipment )\s*(.+?)(?:;| at risk|\. Investment|$)/i);
+   const match=id==='SHIP03'?s.match(/Selected ship investment at\/above Lv\d+:\s*(.+?)(?:;|\. Potential|$)/):s.match(/(?:Selected improved equipment:|improved attached equipment )\s*(.+?)(?:;| at risk|\. Investment|$)/i);
    if(risk){
     const warning=id==='SHIP03'?t("You’ll lose a ship at or above the level you set."):t("You’ll lose improved equipment."),details=match&&clean(match[1]);
     add(details?t("{warning} · {details}",{warning,details}):warning);

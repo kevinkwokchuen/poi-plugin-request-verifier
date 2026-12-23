@@ -1,5 +1,5 @@
 'use strict';
-const {interpret,SHIP_ACTION,MOD_ACTION,QUEST_ACTION}=require('./request-interpreter.cjs');
+const {SHIP_ACTION,MOD_ACTION,QUEST_ACTION}=require('./request-interpreter.cjs');
 const {attachments}=require('./disposal-rules.cjs');
 const {qualifiedModern}=require('./equipment-acquisition.cjs');
 const equipmentRules=new Set(['EQ01','EQ02','EQ04','EQ06','GEAR_COPY','SHIP08']);
@@ -18,19 +18,16 @@ function applicable(ruleList,a,state,settings){
  if(empty)return ruleList.filter(r=>!equipmentRules.has(r.id));
  return ruleList;
 }
-const {select,experimentSettings}=require('./criteria.cjs');
+const {select}=require('./criteria.cjs');
 const verdict=(kind,status,summary)=>({kind,status,summary,severe:[],uncertain:[]});
-function evaluate({request,state,settings=experimentSettings}={}){
- return evaluateAction({action:interpret(request),state,settings});
-}
 // Shared pure policy computation; no request gate or network authority.
-function evaluateAction({action,state,settings=experimentSettings}){
+function evaluateAction({action,state,settings}){
  if(!action?.valid)return verdict('cancel','INVALID_REQUEST','RV: '+(action?.reason??'Invalid action')+'; cancel.');
  const criteria=applicable(select(action.action,settings),action,state,settings);
  // A valid quest claim has no ship or equipment criteria. Missing quest
  // metadata cannot introduce a fallback warning in the empty set.
  if(!criteria.length)return action.action===QUEST_ACTION||settings?.playerPolicyOptOut===true?
-  verdict('allow','NO_OBJECTION','RV: no enabled warning for this validated isolated request; no safety or eligibility assertion.'):
+  verdict('allow','NO_OBJECTION','RV: no enabled warning for this validated request; no safety or eligibility assertion.'):
   verdict('confirm','UNKNOWN','RV: no enabled qualified criterion for this action. Confirm or cancel.');
  const results=criteria.map(rule=>({...rule.assess(action,state,settings),ruleId:rule.id}));
  // Generic priority aggregation; no rule can waive a second independently applicable objection.
@@ -44,10 +41,9 @@ function combine(results,kind,status){
  // Prioritize every objection over no-objection boilerplate. Keep every active objection
  // represented within the existing 600-character relay envelope, including large batches.
  const objections=results.filter(r=>r.status!=='NO_OBJECTION').sort((a,b)=>Number(b.status==='KNOWN_RISK')-Number(a.status==='KNOWN_RISK'));
- const compact=r=>r.summary.replace(/ No objection to this experimental rule alone\./g,'').replace(/ Confirm or cancel\./g,'').replace(/ Potential loss if discarded; proceed once or cancel\./g,'').replace(/ Investment at risk if scrapped; proceed once or cancel\./g,'').replace(/Selected ship investment at\/above experimental /g,'Investment >= ').replace(/retention\/discard semantics not fully qualified/g,'nested outcome unqualified');
- const visibleControls=results.filter(r=>r.status==='NO_OBJECTION'&&(r.summary.includes('TEST intended eligible use')||r.summary.includes('TEST intended upgrade')||(r.summary.includes('TEST intended quest conversion')||r.summary.includes('acquisition reason only cleared'))));
- const parts=objections.length?objections.map(compact).concat(visibleControls.map(compact)):results.map(compact);
- const tail=objections.length&&results.length>objections.length+visibleControls.length?' | Other enabled rules: no objection.':'';
+ const compact=r=>r.summary.replace(/ No objection to this rule alone\./g,'').replace(/ Confirm or cancel\./g,'').replace(/ Potential loss if discarded; proceed once or cancel\./g,'').replace(/ Investment at risk if scrapped; proceed once or cancel\./g,'').replace(/Selected ship investment at\/above /g,'Investment >= ').replace(/retention\/discard semantics not fully qualified/g,'nested outcome unqualified');
+ const parts=objections.length?objections.map(compact):results.map(compact);
+ const tail=objections.length&&results.length>objections.length?' | Other enabled rules: no objection.':'';
  const limit=600-tail.length-3*(parts.length-1);
  let left=limit;const bounded=parts.map((part,i)=>{const cap=Math.floor(left/(parts.length-i));const out=part.length>cap?part.slice(0,Math.max(0,cap-1))+'…':part;left-=out.length;return out;});
  // Do not shorten a case when the complete summary fits the relay.
@@ -58,4 +54,4 @@ function combine(results,kind,status){
      ...(supplyRows?.length?{supplyRows}:{}),
      ...(shipLossIds?.length?{shipLossIds}:{}),...(gearLossIds?.length?{gearLossIds}:{}),...(possibleCosts?.length?{possibleCosts}:{})}))}:{})};
 }
-module.exports=Object.freeze({evaluate,evaluateAction});
+module.exports=Object.freeze({evaluateAction});

@@ -1,34 +1,47 @@
 'use strict'
 
 // The original config, headers, opaque fields and cancellation handle stay here.
-function probe(command, run, origin, targets, arg, decode, installMask) {
-  const key = Symbol.for('poi-plugin-rv-axios02')
+function requestInterceptor(command, run, origin, targets, arg, decode, installMask) {
+  const key = Symbol.for('poi-plugin-request-verifier')
   if (command !== 'start') {
     const slot = window[key]
     return slot?.receive?.(run,command,arg) ?? 'MISSING'
   }
   if (location.origin !== origin || location.pathname !== '/kcs2/index.php') return 'FRAME'
-  if (key in window || Symbol.for('poi-plugin-rv-axios01') in window) return 'BUSY'
+  // Reject an existing interceptor, including one still present from an older version.
+  if (key in window || Symbol.for('poi-plugin-rv-axios02') in window || Symbol.for('poi-plugin-rv-axios01') in window) return 'BUSY'
   const client = window.axios
   const manager = client?.interceptors?.request
   const Cancel = client?.Cancel
   if (typeof manager?.use !== 'function' || typeof manager.eject !== 'function' ||
-      typeof Cancel !== 'function') return 'NO_AXIOS'
+      typeof manager.forEach !== 'function' || typeof Cancel !== 'function' ||
+      typeof window.addEventListener !== 'function' || typeof window.removeEventListener !== 'function') return 'NO_AXIOS'
 
 
-  const use=manager.use, eject=manager.eject
+  const use=manager.use, eject=manager.eject, forEach=manager.forEach
   const now=()=>performance.timeOrigin+performance.now()
   const queue=[]
-  let id,sequence=0,pending=null,waiter=null,active=true,flight=null,receipt,refresh=null
+  let id,registered=false,sequence=0,pending=null,waiter=null,active=true,flight=null,receipt,refresh=null
   let clearMask
   function clearLeveling(){clearMask?.();clearMask=null}
   function received(){
     clearTimeout(receipt)
     flight=null
   }
+  // Axios IDs are opaque. Verify the actual registered function through
+  // the manager's enumeration rather than relying on a handler-array index.
+  function registrations(){
+    try{
+      let count=0
+      forEach.call(manager,h=>{if(h?.fulfilled===intercept)count++})
+      return count
+    }catch{return -1}
+  }
   function same() {
-    return manager.use===use && manager.eject===eject && window.axios === client && client.interceptors?.request === manager && client.Cancel===Cancel &&
-      location.origin === origin && location.pathname === '/kcs2/index.php'
+    try{return manager.use===use && manager.eject===eject && manager.forEach===forEach &&
+      window.axios === client && client.interceptors?.request === manager && client.Cancel===Cancel &&
+      location.origin === origin && location.pathname === '/kcs2/index.php' && registrations()===1}
+    catch{return false}
   }
 
   function emit(event) {
@@ -149,8 +162,13 @@ function probe(command, run, origin, targets, arg, decode, installMask) {
     if(pending)settle('STOPPED')
     window.removeEventListener('pagehide',stop)
     try {
-      if(id!==undefined)eject.call(manager,id)
-      if(manager.handlers?.[id]?.fulfilled===intercept)throw Error()
+      const count=registrations()
+      // Unobservable or ambiguous ownership is a fault, not permission to eject.
+      if(count<0||count>1)throw Error()
+      // Avoid ejecting a stale ID after an external removal.
+      if(Number.isSafeInteger(id)&&id>=0&&count===1)eject.call(manager,id)
+      // Failed or unobservable registration is not proof of safe cleanup.
+      if(!registered||registrations()!==0)throw Error()
       if(window[key]===slot)delete window[key]
       emit({type:'stop',removed:true})
       return 'STOPPED'
@@ -202,12 +220,15 @@ function probe(command, run, origin, targets, arg, decode, installMask) {
     }
     return settle(cmd==='allow'?'allow':'cancel')
   }
+  if(registrations()!==0)return 'NO_AXIOS'
   const slot=Object.freeze({receive:(token,cmd,arg)=>token===run?receive(cmd,arg):'MISSING'})
   Object.defineProperty(window,key,{value:slot,configurable:true})
   try {
     id=manager.use(intercept)
+    if(!Number.isSafeInteger(id)||id<0||!same())throw Error()
+    registered=true
     window.addEventListener('pagehide',stop,{once:true})
     return 'READY'
   } catch {return stop()==='STOPPED'?'UNAVAILABLE':'FAULT'}
 }
-module.exports=probe
+module.exports=requestInterceptor

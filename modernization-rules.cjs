@@ -19,10 +19,7 @@ const risk=(id,s)=>({kind:'confirm',status:'KNOWN_RISK',summary:id+': '+s,severe
 function resolve(action,state){const p=state?.assets?.port;if(!Array.isArray(p)||p.some(s=>!positive(s?.id)||!positive(s?.master)))return null;
  const by=new Map(p.map(s=>[s.id,s]));if(by.size!==p.length)return null;const materials=action.ids.map(id=>by.get(id));if(materials.some(s=>!s))return null;
  const target=action.action===MOD_ACTION?by.get(action.targetId):null;if(action.action===MOD_ACTION&&!target)return null;return {materials,target};}
-function control(action,settings){if(action.action!==MOD_ACTION)return null;
- const matches=(settings.modernizationControls??[]).filter(c=>c.targetId===action.targetId&&c.feed===action.feed&&c.discard===action.discard&&c.ids.length===action.ids.length&&c.ids.every((id,i)=>id===action.ids[i]));
- return matches.length===1?matches[0]:null;
-}
+
 // Uncertain Equipment Loss concerns actual missing attachment evidence.
 const context=Object.freeze({id:'SHIP08',actions:Object.freeze([SHIP_ACTION,MOD_ACTION]),assess(action,state){
  if(action.discard==='RETAIN')return no('SHIP08','Material equipment is retained.');
@@ -47,10 +44,6 @@ const utility=Object.freeze({id:'SHIP07',actions:Object.freeze([SHIP_ACTION,MOD_
  const names=special.map(s=>ownedLabel(state,'ships',s)+' '+labelFor(s.master)).join(', ');
  if(special.some(s=>FOREIGN.has(s.master)))return unk('SHIP07',names+'; utility/eligibility unqualified');
  if(action.action===SHIP_ACTION)return risk('SHIP07','Potential special-material waste: '+names);
- const c=control(action,settings);
- if(c?.special==='TEST_INTENDED_ELIGIBLE'&&special.length===r.materials.length&&special.every(s=>c.masters?.includes(s.master)))
-   return no('SHIP07','TEST intended eligible use: '+names+'; waste reason only cleared');
- if(c?.special==='TEST_NOT_ELIGIBLE')return risk('SHIP07','TEST ineligible use: '+names+'; potential special-material waste');
  return unk('SHIP07',names+'; target capacity/combination/utility not qualified');
 }});
 module.exports=Object.freeze({context,utility});
