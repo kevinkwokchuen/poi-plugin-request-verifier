@@ -476,5 +476,7 @@
   "Keep at least one ship of each form": "改造段階ごとに最低1隻残す",
   "Keep at least one of each item": "装備ごとに最低1つ残す",
   "Warn before losing a ship at or above the selected level": "指定練度以上の艦を失う前に警告",
-  "Warn before losing equipment improved to ★6 or higher": "★6以上の装備を失う前に警告"
+  "Warn before losing equipment improved to ★6 or higher": "★6以上の装備を失う前に警告",
+  "Request Verifier is on, but protection is unavailable. Game actions may go through without a warning.": "誤操作防止はオンですが、現在はリクエストを確認できません。警告が出ずに操作が実行されることがあります。",
+  "Request Verifier is monitoring game requests again.": "ゲームリクエストの監視を再開しました。"
 }

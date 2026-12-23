@@ -476,5 +476,7 @@
   "Keep at least one ship of each form": "Keep at least one ship of each form",
   "Keep at least one of each item": "Keep at least one of each item",
   "Warn before losing a ship at or above the selected level": "Warn before losing a ship at or above the selected level",
-  "Warn before losing equipment improved to ★6 or higher": "Warn before losing equipment improved to ★6 or higher"
+  "Warn before losing equipment improved to ★6 or higher": "Warn before losing equipment improved to ★6 or higher",
+  "Request Verifier is on, but protection is unavailable. Game actions may go through without a warning.": "Request Verifier is on, but protection is unavailable. Game actions may go through without a warning.",
+  "Request Verifier is monitoring game requests again.": "Request Verifier is monitoring game requests again."
 }

@@ -31,5 +31,9 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - run: npm install --prefix tooling --ignore-scripts
+      - run: npm run check --prefix tooling
+      - run: npm run build --prefix tooling
+      - run: npm run lint --prefix tooling
       - name: Check the offline npm package
         run: python .github/ci/verify.py

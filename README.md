@@ -8,12 +8,18 @@ Request Verifier is a poi plugin that helps catch mistakes such as advancing wit
 
 ## Install and get started
 
+**Before you turn on Verifier**
+
+When a warning appears, Request Verifier pauses the request before the game sends it. Choosing **Cancel**, pressing **Esc**, or letting the 30-second timer run out stops that request. The game may behave as if the connection dropped. If the cat error screen appears, reload the game. Your device stays connected to the internet.
+
 1. Open **Settings → Plugins** in poi.
 2. Enter `poi-plugin-request-verifier` under **Install directly from npm**, select **Install**, and enable the plugin.
 3. Open **Request Verifier** in the main poi window and turn on **Verifier**. It starts off on a fresh installation.
 4. Open the **General** tab to choose your warnings.
 
 Settings save automatically, including the verifier's on/off state across restarts. Press Enter or click outside a number field to save its value.
+
+**On** means you’ve enabled the verifier. Check the status beside the switch to see whether it’s monitoring requests. If the game changes how it sends requests, actions can go through without a warning, even before the plugin detects a problem. If protection is unavailable, check the game state before deciding what to do next.
 
 If you installed a beta manually, disable it and close poi. Move the old package folder out of `plugins-extra/node_modules` before installing through poi. Your saved Request Verifier settings are retained. You may need to select poi's own plugin preferences again when upgrading from the first beta.
 

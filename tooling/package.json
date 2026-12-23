@@ -1,0 +1,15 @@
+{
+  "name": "request-verifier-development",
+  "private": true,
+  "scripts": {
+    "build": "node build.cjs",
+    "format": "node format.cjs --write",
+    "check": "node format.cjs",
+    "lint": "cd .. && eslint --max-warnings 0 ."
+  },
+  "devDependencies": {
+    "eslint": "9.39.1",
+    "typescript": "5.8.3",
+    "prettier": "2.8.8"
+  }
+}

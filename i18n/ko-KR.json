@@ -476,5 +476,7 @@
   "Keep at least one ship of each form": "개장 단계마다 최소 1척 보관",
   "Keep at least one of each item": "장비마다 최소 1개 보관",
   "Warn before losing a ship at or above the selected level": "지정 레벨 이상의 함선 손실 경고",
-  "Warn before losing equipment improved to ★6 or higher": "★6 이상 장비 손실 경고"
+  "Warn before losing equipment improved to ★6 or higher": "★6 이상 장비 손실 경고",
+  "Request Verifier is on, but protection is unavailable. Game actions may go through without a warning.": "실수 방지 기능이 켜져 있지만 현재 요청을 확인할 수 없습니다. 경고 없이 게임 내 작업이 실행될 수 있습니다.",
+  "Request Verifier is monitoring game requests again.": "게임 요청 감시를 재개했습니다."
 }

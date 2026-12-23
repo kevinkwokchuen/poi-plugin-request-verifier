@@ -1,0 +1,7 @@
+tooling/node_modules/
+*.tgz
+views/controls.cjs
+views/farming-row.cjs
+views/leveling-section.cjs
+views/panel.cjs
+views/policy-panel.cjs
