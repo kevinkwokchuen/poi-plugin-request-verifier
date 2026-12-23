@@ -23,7 +23,7 @@ def main():
     meta = json.loads(Path('package.json').read_bytes())
     require(meta['name'] == 'poi-plugin-request-verifier', 'Unexpected package name')
     require(meta['private'] is True, 'Keep the beta package private')
-    require(meta['poiPlugin']['id'] == 'rv-axios06', 'Persisted plugin ID changed')
+    require(meta['poiPlugin']['id'] == meta['name'], 'Plugin ID must match its package name')
     require(meta['license'] == 'MIT', 'Review the package license')
     expected = {'package.json', *meta['files']}
     required = {'LICENSE', 'README.md', 'README.zh-CN.md', 'CHANGELOG.md',

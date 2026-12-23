@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0-beta.2
+
+- Fixed the plugin name and shield icon in poi’s selected-plugin header.
+- Preserved the Verifier switch, saved keep rules, account-bound protections and display preferences.
+
 ## 1.0.0-beta.1
 
 Initial beta.

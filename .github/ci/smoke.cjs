@@ -5,6 +5,19 @@ const { createRequire } = require('node:module')
 const path = require('node:path')
 const load = createRequire(path.resolve('package.json'))
 
+const pkg = load('./package.json')
+// poi selects the panel by ID and resolves the tab header by package name.
+const another = { id: 'poi-plugin-example', packageName: 'poi-plugin-example',
+  name: 'Example', displayIcon: 'fa/compass' }
+const selected = { ...pkg.poiPlugin, packageName: pkg.name,
+  displayIcon: pkg.poiPlugin.icon }
+const plugins = [another, selected]
+const activePluginName = selected.id
+const header = plugins.find(p => p.packageName === activePluginName) ?? plugins[0] ?? {}
+assert.equal(header.name, 'Request Verifier')
+assert.equal(header.displayIcon, 'fa/shield-halved')
+
+
 const locale = load('./locale.cjs')
 const english = load('./i18n/en-US.json')
 for (const language of ['en-US', 'ja-JP', 'ko-KR', 'zh-CN', 'zh-TW']) {
