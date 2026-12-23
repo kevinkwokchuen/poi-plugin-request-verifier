@@ -6,11 +6,12 @@ An extra check before a costly click in KanColle.
 
 Request Verifier is a poi plugin that helps catch mistakes such as advancing with a heavily damaged ship, sending out an undersupplied fleet, dismantling a favorite ship or wasting equipment you meant to keep. It checks supported actions before the request is sent. Choose the warnings that suit your playstyle, then decide whether to cancel or continue when a warning appears.
 
+> [!CAUTION]
+> Request Verifier is a third-party plugin that intervenes in normal gameplay by holding or canceling game requests. This can interrupt play. **Use this plugin at your own risk.**
+>
+> When a warning appears, Request Verifier pauses the request before the game sends it. Choosing **Cancel**, pressing **Esc**, or letting the 30-second timer run out stops that request. The game may behave as if the connection dropped. If the cat error screen appears, reload the game. Your device stays connected to the internet.
+
 ## Install and get started
-
-**Before you turn on Verifier**
-
-When a warning appears, Request Verifier pauses the request before the game sends it. Choosing **Cancel**, pressing **Esc**, or letting the 30-second timer run out stops that request. The game may behave as if the connection dropped. If the cat error screen appears, reload the game. Your device stays connected to the internet.
 
 1. Open **Settings → Plugins** in poi.
 2. Enter `poi-plugin-request-verifier` under **Install directly from npm**, select **Install**, and enable the plugin.
