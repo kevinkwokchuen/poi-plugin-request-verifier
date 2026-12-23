@@ -2,83 +2,99 @@
 
 English · [简体中文](README.zh-CN.md)
 
-**1.0.0**
+An extra check before a costly click in KanColle.
 
-The interface follows poi’s language setting. English is used if a translation is unavailable.
+Request Verifier is a poi plugin that helps catch mistakes such as advancing with a heavily damaged ship, sending out an undersupplied fleet, dismantling a favorite ship or wasting equipment you meant to keep. It checks supported actions before the request is sent. Choose the warnings that suit your playstyle, then decide whether to cancel or continue when a warning appears.
 
-Request Verifier checks supported actions before the game sends them. It can warn you about heavy damage, incomplete supplies, or the loss of ships and equipment you want to keep. You stay in control of the game.
+## Install and get started
 
-## Installation
+1. Open **Settings → Plugins** in poi.
+2. Enter `poi-plugin-request-verifier` under **Install directly from npm**, select **Install**, and enable the plugin.
+3. Open **Request Verifier** in the main poi window and turn on **Verifier**. It starts off on a fresh installation.
+4. Open the **General** tab to choose your warnings.
 
-In poi, open **Settings → Plugins**, enter `poi-plugin-request-verifier` under **Install directly from npm**, and select **Install**. Enable the plugin if needed.
+Settings save automatically, including the verifier's on/off state across restarts. Press Enter or click outside a number field to save its value.
 
-If upgrading from a manually installed beta in `plugins-extra`, disable the old plugin and close poi. Move the old package folder out of `plugins-extra/node_modules` before installing through poi. Keep your poi settings intact. Saved Request Verifier settings are retained. Poi’s own plugin preferences may need to be selected again if upgrading from the first beta.
+If you installed a beta manually, disable it and close poi. Move the old package folder out of `plugins-extra/node_modules` before installing through poi. Your saved Request Verifier settings are retained. You may need to select poi's own plugin preferences again when upgrading from the first beta.
 
-## Getting started
+The interface follows poi's language setting, with English as the fallback.
 
-1. Open **Request Verifier** in the main poi window. Turn **Verifier** on.
-2. Check the status next to the switch. If game data is incomplete, check the fleet or equipment yourself before continuing.
-3. In **General**, choose which warnings to enable. Changes save automatically. Press Enter or click outside a number field to save its value.
+## Protect your fleet
 
-The switch starts off on first use. After a successful save, poi remembers your choice across restarts. Changing settings cancels pending requests.
+Use the **Fleet Operations** options in General to decide when the plugin should warn you.
 
-## When a warning appears
+- **Heavy Damage (大破)** checks for heavily damaged ships before departure and before advancing.
+- **Sortie Supplies** and **Expedition Supplies** warn if even one ship is short of fuel or ammunition. Sending an undersupplied fleet on an expedition will cause it to fail.
+- **Damage Control** can skip an advance warning for a ship confirmed to still have a Damage Control Team or Repair Goddess equipped. Other heavily damaged ships are checked separately.
+- **Noncombat Endpoints** skips the heavy damage warning only when the plugin confirms the next move ends the sortie at a harbor or resource node. This applies to 1-6 B/D, 2-2 B, 2-4 E, 3-1 B, 3-2 A, 5-6 H and 7-2 J.
 
-- **Cancel** stops the request. Pressing Esc or letting the 30-second countdown expire also cancels it. If the cat error screen appears, reload the game.
-- **Proceed Anyway** applies to that request only. Check the selected ships, equipment and quantities first. If the game state changes, the previous decision may no longer apply.
-- **Retreat only** blocks Advance. Select Retreat in the game to return to port.
+If HP, damage control or supplies cannot be verified, check your fleet before continuing.
 
-## Fleet operations
+## Keep the ships and equipment that matter
 
-**Heavy Damage (大破)** checks ships before departure and before advancing. A heavily damaged ship can sink in the next battle. If HP or damage control is unverified, check the ship yourself.
+### Make your own keep lists
 
-**Damage Control** can skip the advance warning for a ship confirmed to have a Damage Control Team or Repair Goddess still equipped. Other heavily damaged ships are checked separately.
+Enable **Ships to Keep** or **Equipment to Keep** under General, then open the corresponding **Ships** or **Equipment** tab.
 
-**Noncombat Endpoints** can skip the warning only when the next move is confirmed to end the sortie at a harbor or resource node. The supported approaches are 1-6 B/D, 2-2 B, 2-4 E, 3-1 B, 3-2 A, 5-6 H and 7-2 J.
-
-**Sortie Supplies** and **Expedition Supplies** are independent. A single ship short of fuel or ammunition can trigger a warning. A confirmed shortage will cause the expedition to fail. If the readings are missing, check supplies before dispatch.
-
-## Ships and equipment
-
-| Setting | What it does |
+| Option | When to use it |
 |---|---|
-| Keep at least | Warns if the action would leave fewer than the number you set. |
-| Keep all copies | Includes every copy of the selected form or equipment. You can also keep all forms of a ship together. |
-| Individual copies | Marks specific ships or equipment for the current account. General settings and minimums are shared. |
-| Marked to keep | Shows only entries with keep settings. |
-| Hide locked | Hides copies locked in the game. They still count toward your total. |
+| Keep at least | Set a minimum stock. For example, set 2 to be warned if an action would leave just 1 copy. |
+| Keep all copies | Keep every copy of a particular ship form or equipment. For ships, you can also keep all remodel forms together. |
+| Individual copies | Expand an entry and select specific ships or equipment, such as a favorite leveled ship or an upgraded copy of an item. |
 
-Keep settings do not change in-game locks. **All Forms Combined** counts a ship and its remodels together. **Each Form Separately** checks the last copy of each form.
+Use **Marked to keep** to focus on your keep list, and **Hide locked** to focus on copies that aren't locked in the game. Hidden copies still count toward your total.
 
-With **Modernization Materials** enabled, Maruyu and coastal defense ships can trigger a warning when dismantled or used for modernization. For Kamoi and Mizuho, this rule applies only to modernization. Other keep rules still apply.
+Keep rules are separate from in-game locks. Individual selections are saved for each game account; general settings and keep counts are shared.
 
-When dismantling ships or using them for modernization, check whether their equipment will also be scrapped. **Uncertain Equipment Loss** can warn on its own if disposal is selected and equipment slots cannot be verified. This rule stays silent when equipment is retained or the slots are known to be empty.
+### Set broader rules
 
-**Improved Equipment** warnings start at ★6. Claiming quest rewards does not trigger ship or equipment warnings.
+Don't want to mark everything individually? General also includes:
+
+- **All Forms Combined** — warn before losing the last copy of a ship across all remodel forms.
+- **Each Form Separately** — warn before losing the last copy of a particular remodel form.
+- **Ship Level** — warn before dismantling or using a ship at or above your chosen level for modernization.
+- **Keep One of Each** — warn before losing the last copy of any kind of equipment.
+- **Improved Equipment** — warn before scrapping, consuming or converting equipment at ★6 or above.
+
+With **Modernization Materials** enabled, you'll be warned before dismantling Maruyu or coastal defense ships, or using them for modernization. Kamoi and Mizuho trigger this rule only when used for modernization. Each material group can be configured separately. Your other keep rules still apply.
+
+When dismantling or modernizing ships, check whether their equipment will be scrapped too. If equipment disposal is selected but the equipped items cannot be verified, **Uncertain Equipment Loss** can warn on its own. It stays silent if you chose to retain equipment or the slots are known to be empty.
+
+Claiming quest rewards does not trigger ship or equipment warnings.
 
 ## Rare equipment and farming
 
-Enable **Hard-to-Replace Equipment** to show **Rare Equipment**. Choose **Edit**, adjust the list, then choose **Done**. The list includes selected event and ranking rewards. Acquisition notes describe known sources, some of which may no longer be available.
-
-Enable **Equipment Farming** to reserve ships for the equipment they gain through remodeling. Set a minimum for each item and choose the remodel targets. Hover over a target to see which earlier forms count. A ship counts just once even if it can reach several selected targets. Set the minimum to 0 to disable that item’s warning.
+- **Rare Equipment:** Enable **Hard-to-Replace Equipment** in General to show a curated list, including selected event and ranking rewards. Open the tab, select **Edit**, choose what you want to keep and select **Done**. Acquisition notes are provided for reference; some sources may no longer be available.
+- **Equipment Farming:** Reserve ships for equipment you intend to obtain through remodeling. Set how many eligible ships to keep for each item, and choose the remodel targets you want to pursue. Hover over a target to see which earlier forms count. Each ship counts once, even if it could reach several selected targets. You'll get a warning if dismantling or using a ship for modernization would leave you below that minimum. Set the minimum to 0 to turn off the item's farming warning.
 
 ## Leveling
 
-- On 7-1 and 3-2, select a battle node and choose one or more formations. If none of those formations are offered, all available formations remain selectable. **Unrestricted** clears your choices for that node.
-- The separate **Retreat only** settings for 5-2 C and 7-5 A start off. When enabled and the route is confirmed, they block Advance even at full HP. You must retreat manually.
-- Turning off **Leveling** hides the tab and keeps your choices.
+Enable **Leveling** in General to configure restrictions for your usual leveling routes.
 
-## Consumable items
+- On **7-1 and 3-2**, choose a battle node and the formation or formations you want to allow. If none are offered in battle, all available formations remain selectable. Choose **Unrestricted** to clear the selection for that node.
+- **5-2 C and 7-5 A** have separate **Retreat only** settings, both off by default. When enabled and the route is confirmed, advancing is blocked even if every ship is at full HP. Choose Retreat in the game yourself.
 
-Before using a Sea-colored Ribbon (海色リボン) or White Tasuki (白たすき), check that the current secretary ship is the intended recipient. The item cannot be recovered after use.
+Turning off Leveling hides the tab without clearing your settings.
 
-**Saury Reserve (秋刀魚)** is unavailable in this build.
+## Consumables
 
-## If something goes wrong
+Enable warnings for the Sea-colored Ribbon (海色リボン) and White Tasuki (白たすき) if you'd like to double-check the secretary ship before using either of these items. Their use cannot be undone.
 
-If the verifier cannot start, check the saved settings. If your settings are invalid, try changing one option. Confirm that it saves before turning the verifier back on manually. Request Verifier won’t overwrite settings it can’t read. If the save cannot be confirmed, affected requests may be canceled while the verifier is on.
+**Saury Reserve (秋刀魚)** is currently disabled because the saury event has ended.
 
-Reload the **game** after a cancellation error. Reload **poi** if the verifier says it cannot connect to the request interceptor or did not shut down cleanly.
+## When a warning appears
+
+- **Cancel** stops the current request. Press Esc or let the 30-second countdown expire to cancel it too.
+- **Proceed Anyway** allows this action only. Check the ships, equipment and quantities first. A change in game data can invalidate your previous choice.
+- **Retreat only** blocks Advance; choose Retreat in the game.
+
+Changing settings cancels any pending request. If the game's cat error screen appears after you cancel, reload the game.
+
+## Troubleshooting
+
+- **Incomplete game data:** Check your fleet or equipment yourself before continuing.
+- **Settings won't save or the verifier won't start:** Try changing one option, confirm it saved, then manually turn Verifier back on. The plugin won't overwrite settings it can't read. If a save cannot be confirmed while the verifier is on, affected requests may be canceled.
+- **The request interceptor cannot connect or the verifier did not shut down cleanly:** Reload poi.
 
 ## Acknowledgements and license
 
