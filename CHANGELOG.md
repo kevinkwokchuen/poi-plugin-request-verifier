@@ -20,5 +20,3 @@ Initial beta.
 - Optional leveling formation and retreat restrictions.
 - Five interface languages: English, Simplified Chinese, Traditional Chinese, Japanese and Korean.
 - Responsive settings layout and shield icon.
-
-This beta supports the original Windows x64 build of poi 12.0.1 with Electron 44.0.0. Saury Reserve is unavailable in this version.
