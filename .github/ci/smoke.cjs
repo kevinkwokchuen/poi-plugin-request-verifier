@@ -35,10 +35,17 @@ assert.equal(locale.language(), 'en-US')
 delete globalThis.window
 
 const { contextOk } = load('./host-check.cjs')
-const host = { isMain: true, POI_VERSION: '12.0.1', PLUGIN_EXTRA_PATH: process.cwd() }
+const managed = path.resolve('plugins')
+const extra = path.resolve('plugins-extra')
+const host = { isMain: true, POI_VERSION: '12.0.1', PLUGIN_PATH: managed, PLUGIN_EXTRA_PATH: extra }
 const renderer = { type: 'renderer', platform: 'win32', arch: 'x64', versions: { electron: '44.0.0' } }
-const dir = path.resolve('node_modules', 'poi-plugin-request-verifier')
+const dir = path.join(managed, 'node_modules', pkg.name)
 assert.equal(contextOk(host, renderer, dir), true)
+assert.equal(contextOk(host, renderer, path.join(extra, 'node_modules', pkg.name)), false)
+assert.equal(contextOk({ ...host, PLUGIN_PATH: undefined }, renderer, dir), false)
+assert.equal(contextOk({ ...host, PLUGIN_PATH: 'plugins' }, renderer, dir), false)
+assert.equal(contextOk(host, renderer, path.join(managed, 'node_modules', 'other-plugin')), false)
+assert.equal(contextOk(host, { ...renderer, versions: { electron: '44.0.1' } }, dir), false)
 assert.equal(contextOk({ ...host, isSafeMode: true }, renderer, dir), false)
 assert.equal(contextOk(host, { ...renderer, platform: 'linux' }, dir), false)
 assert.equal(contextOk(host, renderer, process.cwd()), false)

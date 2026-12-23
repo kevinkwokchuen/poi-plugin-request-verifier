@@ -1,7 +1,6 @@
 {
   "name": "poi-plugin-request-verifier",
-  "version": "1.0.0-beta.2",
-  "private": true,
+  "version": "1.0.0",
   "description": "Warns you before unintended actions.",
   "main": "index.cjs",
   "poiPlugin": {
@@ -89,5 +88,17 @@
     "ui-display.cjs",
     "warning-model.cjs",
     "warning-overlay.cjs"
-  ]
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kevinkwokchuen/poi-plugin-request-verifier.git"
+  },
+  "homepage": "https://github.com/kevinkwokchuen/poi-plugin-request-verifier#readme",
+  "bugs": {
+    "url": "https://github.com/kevinkwokchuen/poi-plugin-request-verifier/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
 }
