@@ -926,6 +926,8 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
     </div>
   )
   const pref = (key, label, desc) => option(label, desc, draft[key], (v) => set(key, v))
+  const materialPref = (key, label, desc) =>
+    option(label, desc, draft.SHIP07 && draft[key], draft.SHIP07 ? (v) => set(key, v) : null)
   const { leveling, levelOption } = levelingSection({
     draft,
     option,
@@ -1055,13 +1057,13 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
           )
         ),
         <div key="special-options" className="special-options">
-          {pref('maruyuProtection', t('Maruyu (まるゆ)'), t('Increases Luck.'))}
-          {pref(
+          {materialPref('maruyuProtection', t('Maruyu (まるゆ)'), t('Increases Luck.'))}
+          {materialPref(
             'deProtection',
             t('Coastal Defense Ships (海防艦)'),
             t('May increase Luck, HP or ASW.')
           )}
-          {pref(
+          {materialPref(
             'hpMaterialProtection',
             t('Kamoi / Mizuho (神威 / 瑞穂)'),
             t('Warn before using either ship for modernization. Eligible ships may gain HP.')
