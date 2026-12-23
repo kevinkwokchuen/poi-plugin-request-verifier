@@ -8,10 +8,6 @@ The interface follows poi’s language setting. English is used if a translation
 
 Request Verifier checks supported actions before the game sends them. It can warn you about heavy damage, incomplete supplies, or the loss of ships and equipment you want to keep. You stay in control of the game.
 
-## Compatibility
-
-This release supports the original Windows x64 build of poi 12.0.1 with Electron 44.0.0. The plugin checks the exact application archive at startup. Display across all languages and layouts has not been verified inside poi.
-
 ## Installation
 
 In poi, open **Settings → Plugins**, enter `poi-plugin-request-verifier` under **Install directly from npm**, and select **Install**. Enable the plugin if needed.
