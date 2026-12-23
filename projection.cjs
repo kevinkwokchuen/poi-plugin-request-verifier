@@ -2,7 +2,6 @@
 // Minimal read-only fields needed by SORT01. No master names, credentials, equipment or other data.
 const positive=n=>Number.isSafeInteger(n)&&n>0;
 const quantity=n=>Number.isSafeInteger(n)?n:null;
-const offlineMember=n=>n==='1'||n===1;
 function projectFleetFacts(decks,ships){
  if(!Array.isArray(decks)||!decks.length||decks.length>32||
     !Array.isArray(ships)||!ships.length||ships.length>2048)return null;
@@ -15,14 +14,6 @@ function projectFleetFacts(decks,ships){
  return Object.freeze({decks:Object.freeze(d.map(x=>Object.freeze({id:x.id,slots:Object.freeze(x.slots),mission:x.mission}))),
    ships:Object.freeze(s.map(x=>Object.freeze(x)))});
 }
-function projection(decks,ships,member){return offlineMember(member)?projectFleetFacts(decks,ships):null;}
-function fromPort(data){return projection(data?.api_deck_port,data?.api_ship,data?.api_basic?.api_member_id);}
-function fromStore(state){
- const info=state?.info;
- return state?.sortie?.combinedFlag===0&&info&&info.ships&&typeof info.ships==='object'&&
-   Object.keys(info.ships).length<=2048?projection(info.fleets,Object.values(info.ships),info.basic?.api_member_id):null;
-}
-function matches(a,b){return !!a&&!!b&&JSON.stringify(a)===JSON.stringify(b);}
 // Poi sortie/index, EO api_port/port and KC3Kai Kcsapi default an omitted
 // PORT flag to zero. Never substitute the startup Redux default for PORT.
 function observedFlag(body){
@@ -114,28 +105,6 @@ function chartShapeFailure(body,deckCount){
  }
  return null;
 }
-// Damage is an observable fact, independent of authority to clear the request.
-// Scan every uniquely corroborated occupied slot, including after a gap.
-// Incomplete coverage can expose damage, never a negative health finding.
-function selectedHealth(p,id){
- const d=p?.decks.find(x=>x.id===id);
- if(!d)return {hp:'UNKNOWN',coverage:'UNKNOWN'};
- const ships=new Map(p.ships.map(x=>[x.id,x])),counts=new Map();
- for(const key of d.slots)if(key!==-1)counts.set(key,(counts.get(key)||0)+1);
- let incomplete=d.slots.length<6||!positive(d.slots[0]),gap=false,risk=false;
- for(const key of counts.keys()){
-  const s=ships.get(key);
-  if(counts.get(key)!==1||!s||!positive(s.hp)||!positive(s.max)||s.hp>s.max)incomplete=true;
-  else if(s.hp<=Math.floor(s.max/4))risk=true;
- }
- for(const key of d.slots){
-  if(key===-1)gap=true;
-  else if(gap)incomplete=true;
- }
- return {hp:risk?'HEAVY_DAMAGE':incomplete?'UNKNOWN':'NO_HEAVY_DAMAGE',
-   coverage:incomplete?'INCOMPLETE':'COMPLETE'};
-}
-const selectedHP=(p,id)=>selectedHealth(p,id).hp;
 const inferredMode=mode=>['away','empty'].includes(mode);
 const CHART='/kcsapi/api_get_member/chart_additional_info';
-module.exports=Object.freeze({ordinaryRoster,regularMap,selectedHealth,selectedHP,observedFlag,rosterMode,inferredMode,CHART,chartShapeFailure,fromPort,fromStore,matches,positive,projectFleetFacts,portMode,ordinaryStart});
+module.exports=Object.freeze({ordinaryRoster,regularMap,observedFlag,rosterMode,inferredMode,CHART,chartShapeFailure,positive,projectFleetFacts,portMode,ordinaryStart});

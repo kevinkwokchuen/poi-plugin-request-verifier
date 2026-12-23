@@ -1,5 +1,5 @@
 'use strict'
-// Serialized with the existing frame probe. Read the displayed scene only.
+// Serialized with the request interceptor. Read the displayed scene only.
 // No Pixi callbacks, synthetic events, game writes, or guessed screen targets.
 module.exports=function installMask(win,rule,current){
  const doc=win.document

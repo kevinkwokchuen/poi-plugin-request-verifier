@@ -7,7 +7,7 @@ const {qualifiedModern}=require('./equipment-acquisition.cjs');
 const result=(kind,status,summary,severe=[],uncertain=[])=>({kind,status,summary,severe,uncertain});
 const risk=(label,summary,ids=[])=>result('confirm','KNOWN_RISK',label+': '+summary,ids);
 const unknown=(label,summary)=>result('confirm','UNKNOWN',label+': '+summary,[],[summary]);
-const no=(label,summary)=>result('allow','NO_OBJECTION',label+': '+summary+' No objection to this experimental rule alone.');
+const no=(label,summary)=>result('allow','NO_OBJECTION',label+': '+summary+' No objection to this rule alone.');
 const validLock=n=>n===0||n===1;
 const validStar=n=>Number.isSafeInteger(n)&&n>=0&&n<=10;
 function attachments(s){
@@ -19,7 +19,7 @@ function attachments(s){
 }
 const shipInvestment=Object.freeze({id:'SHIP03',actions:Object.freeze([SHIP_ACTION,MOD_ACTION]),assess(action,state,settings){
  const label='SHIP03',threshold=settings?.shipLevelThreshold,p=state?.assets?.port;
- if(!positive(threshold)||!Array.isArray(p))return unknown(label,'Configured experimental level threshold or corroborated ship roster unavailable. Confirm or cancel.');
+ if(!positive(threshold)||!Array.isArray(p))return unknown(label,'Configured level threshold or corroborated ship roster unavailable. Confirm or cancel.');
  const by=new Map(p.map(s=>[s.id,s])),found=[],uncertain=[];
  for(const id of action.ids){
   const s=by.get(id);
@@ -27,10 +27,10 @@ const shipInvestment=Object.freeze({id:'SHIP03',actions:Object.freeze([SHIP_ACTI
   if(s.lv>=threshold)found.push(s);
   if(!validLock(s.locked)||s.locked===1)uncertain.push('#'+id+' native lock/eligibility unresolved');
  }
- if(found.length)return risk(label,'Selected ship investment at/above experimental Lv'+threshold+': '+found.map(s=>ownedLabel(state,'ships',s)+' Lv'+s.lv).join(', ')+
+ if(found.length)return risk(label,'Selected ship investment at/above Lv'+threshold+': '+found.map(s=>ownedLabel(state,'ships',s)+' Lv'+s.lv).join(', ')+
    (uncertain.length?'; '+uncertain.join('; '):'')+(action.action===MOD_ACTION?'. Potential material loss if consumed; proceed once or cancel.':'. Potential loss if discarded; proceed once or cancel.'),found.map(s=>({id:s.id,level:s.lv})));
  if(uncertain.length)return unknown(label,uncertain.join('; ')+'. Confirm or cancel.');
- return no(label,'Selected ship levels below configured experimental Lv'+threshold+'.');
+ return no(label,'Selected ship levels below configured Lv'+threshold+'.');
 }});
 const gearInvestment=Object.freeze({id:'EQ04',actions:Object.freeze([GEAR_ACTION,SHIP_ACTION,MOD_ACTION]),assess(action,state,settings){
  const label='EQ04',p=state?.assets?.port,g=state?.assets?.gear;

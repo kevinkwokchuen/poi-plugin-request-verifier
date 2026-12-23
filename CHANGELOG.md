@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.2
+
+- Moved active settings to the Request Verifier namespace, with automatic migration of existing settings and display preferences.
+- Invalid current settings no longer restore older settings or re-enable the verifier.
+- Replaced build-specific restrictions with host-interface and interceptor compatibility checks.
+- Removed obsolete development-only code and terminology without changing protection rules.
+
 ## 1.0.1
 
 - Rewrote the English and Simplified Chinese user guides.

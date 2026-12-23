@@ -25,7 +25,7 @@ const DISPATCH='/kcsapi/api_req_mission/start',DECK='/kcsapi/api_get_member/deck
 const sameCopies=(before,after)=>Array.isArray(after)&&before.length===after.length&&
  before.every((x,i)=>x.id===after[i].id&&x.master===after[i].master);
 function createRuntimeState({clock=()=>performance.now()}={}){
- let master=null,port=null,gear=null,member=null,pending=null,lastTime=-1,blocked=false,desync=false,initialMaster=false,revision=0,deltaMatches=0,deltaRejected=0,fullPorts=0,lastUpdate='NONE',quest=null,items=null,detail=null,questMatches=0,itemMatches=0,detailObservations=0;
+ let master=null,port=null,gear=null,member=null,pending=null,lastTime=-1,blocked=false,desync=false,initialMaster=false,revision=0,fullPorts=0,quest=null,items=null,detail=null;
  // These reads cannot supply a roster. Track multiplicity separately from
  // the single authoritative exchange. No payload, token or inventory copy.
  const navigation=new Map();
@@ -44,10 +44,10 @@ function createRuntimeState({clock=()=>performance.now()}={}){
  function clear(){
   gearRead=null;
   for(const entry of navigation.values())entry.selector=null;
-  port=null;gear=null;quest=null;items=null;detail=null;revision++;lastUpdate='REFRESH_REQUIRED';
+  port=null;gear=null;quest=null;items=null;detail=null;revision++;
  }
- function reset(){homeGear=null;supplyConflicts.clear();navigation.clear();clear();master=null;member=null;pending=null;lastTime=-1;blocked=false;desync=false;initialMaster=true;deltaMatches=0;deltaRejected=0;fullPorts=0;questMatches=0;itemMatches=0;detailObservations=0;lastUpdate='NONE';}
- function fail(){homeGear=null;navigation.clear();clear();master=null;pending=null;desync=true;lastUpdate='RESET_REQUIRED';}
+ function reset(){homeGear=null;supplyConflicts.clear();navigation.clear();clear();master=null;member=null;pending=null;lastTime=-1;blocked=false;desync=false;initialMaster=true;fullPorts=0;}
+ function fail(){homeGear=null;navigation.clear();clear();master=null;pending=null;desync=true;}
  function accountFailure(){fail();member=null;blocked=true;}
  function observeAccount(state,body,bind=false){
   const redux=id(state?.info?.basic?.api_member_id),raw=body===undefined?undefined:id(body?.api_basic?.api_member_id);
@@ -158,21 +158,20 @@ function createRuntimeState({clock=()=>performance.now()}={}){
    if(d.path===extra.QUEST){
     const q=extra.questRows(d.body);
     quest=q&&extra.matchesQuest(q,state)?{rows:q,observedAt:now,portTime:port?.portTime,gearTime:gear?.gearTime,context:'PAIRED_STOCK_QUESTLIST',commit:'MATCH'}:null;
-    if(quest)questMatches++;return !!quest;
+    return !!quest;
    }
    if(d.path===extra.ITEMS){
     const a=extra.itemRows(d.body),b=extra.stockItemRows(state);
     items=same(a,b)?{rows:a,observedAt:now}:null;
-    if(items)itemMatches++;
     // A valid response paired with a still-partial cache leaves only
-    // consumable evidence unavailable. Do not count this as an item match.
+    // consumable evidence unavailable.
     return !!items||!!a&&extra.itemCacheKind(state.info?.useitems)==='PARTIAL';
    }
    if(d.path===extra.DETAIL){
     const payload=extra.detailPayload(d.body);
     if(!fresh(port,now)||!fresh(gear,now)||!delta.stockMatches(port,state)||!same(gear.rows,asset.gearFrom(rows(state.info?.equips)))||!gear.rows.some(x=>x.id===observed.targetId)||!payload)return false;
     detail={...observed,payload,observedAt:now,context:'PAIRED_STOCK_DETAIL'};
-    detailObservations++;return true;
+    return true;
    }
  }
  function acceptGear(body,state,now){
@@ -236,7 +235,7 @@ function createRuntimeState({clock=()=>performance.now()}={}){
    const c=asset.projectShipFacts(d.body?.api_ship),e=asset.projectShipFacts(rows(state.info?.ships));
    const matched=same(a,b)&&same(c,e);
    const mode=matched?fleet.portMode(d.body,state,a):null;
-   if(mode==='stockConflict'||mode==='invalid'){clear();lastUpdate=mode;return false;}
+   if(mode==='stockConflict'||mode==='invalid'){clear();return false;}
    port=matched?{projection:a,ships:c,flag:fleet.observedFlag(d.body).value,normalFleet:mode==='explicit'?true:null,
      ordinaryPort:fleet.inferredMode(mode),mode,portTime:revision,observedAt:now}:null;
    if(port){
@@ -251,14 +250,14 @@ function createRuntimeState({clock=()=>performance.now()}={}){
     // A missed passive reply must not block the next complete home port.
     // Reads opened during this refresh still have to finish.
     for(const [path,entry] of navigation)if(entry.beforePort)navigation.delete(path);
-    supplyConflicts.clear();fullPorts++;lastUpdate='FULL_PORT';
-   }else lastUpdate='REFRESH_REQUIRED';
+    supplyConflicts.clear();fullPorts++;
+   }
    return !!port;
   }
   if(d.path===REQUIRE||d.path===GEAR){
    acceptGear(d.path===REQUIRE?d.body?.api_slot_item:d.body,state,now);
    if(d.path===REQUIRE){const x=extra.itemRows(d.body?.api_useitem),y=extra.stockItemRows(state);
-    items=same(x,y)?{rows:x,observedAt:now}:null;if(items)itemMatches++;
+    items=same(x,y)?{rows:x,observedAt:now}:null;
    }
    return !!gear;
   }
@@ -284,11 +283,11 @@ function createRuntimeState({clock=()=>performance.now()}={}){
     // grant new equipment, so it waits for its own slot_item response.
     const preserve=d.path===delta.CHARGE||paired.delta.op||port.refit;
     const remodel=port.refit?.op==='remodeling'?port.refit.id:null;
-    port={...next,portTime:revision,ordinaryPort:!!preserve&&port.ordinaryPort};deltaMatches++;lastUpdate='DELTA_MATCH';
+    port={...next,portTime:revision,ordinaryPort:!!preserve&&port.ordinaryPort};
     if(remodel)port.remodeled=remodel;else delete port.remodeled;
     return true;
    }
-   clear();deltaRejected++;lastUpdate='DELTA_REJECTED';return false;
+   clear();return false;
   }
   return true;
  }
@@ -334,7 +333,7 @@ function createRuntimeState({clock=()=>performance.now()}={}){
     assets:{master,port:p?.ships??null,gear:g?.rows??null,fleet:p?.projection??null,
       fleetEvidence:p?{observedAt:p.observedAt,portTime:p.portTime}:null,gearEvidence:g&&!g.stockOnly?{observedAt:g.observedAt,gearTime:g.gearTime}:null,detail:d,quest:q?{...q,rows:q.rows.filter(x=>x.state>=2)}:null,items:i}};
  }
- function status(){return {revision,reading:navigation.size>0||gearRead!==null,account:blocked?'MISMATCH':member?'BOUND':'UNBOUND',synchronized:!blocked&&!desync,master:!!master,port:!!port&&!port.refit,refitting:!!port?.refit||gearRead!==null,remodeled:port?.remodeled,gear:!!gear,deltaMatches,deltaRejected,fullPorts,lastUpdate,questMatches,itemMatches,detailObservations};}
+ function status(){return {revision,reading:navigation.size>0||gearRead!==null,account:blocked?'MISMATCH':member?'BOUND':'UNBOUND',synchronized:!blocked&&!desync,master:!!master,port:!!port&&!port.refit,refitting:!!port?.refit||gearRead!==null,remodeled:port?.remodeled,gear:!!gear,fullPorts};}
  return Object.freeze({reset,retire:clear,error:fail,request,response,read,status,observeStock,separateGear});
 }
 module.exports=Object.freeze({createRuntimeState,PORT,REQUIRE,GEAR,MASTER,readPaths:Object.freeze([...reads])});

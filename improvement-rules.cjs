@@ -8,8 +8,6 @@ const {typeLabel}=require('./master-data.cjs');
 const actions=Object.freeze([IMP_ACTION]);
 const integer=n=>Number.isSafeInteger(n)&&n>=0;
 const byId=rows=>Array.isArray(rows)&&rows.every(r=>positive(r?.id)&&positive(r?.master))&&new Set(rows.map(r=>r.id)).size===rows.length?new Map(rows.map(r=>[r.id,r])):null;
-function testPayload(master=0,count=0,change=0,item=0,itemCount=0){return Object.freeze({api_req_buildkit:2,api_req_remodelkit:1,api_certain_buildkit:4,api_certain_remodelkit:3,api_req_slot_id:master,api_req_slot_num:count,api_change_flag:change,api_req_useitem_id:item,api_req_useitem_num:itemCount,api_req_useitem_id2:0,api_req_useitem_num2:0});}
-function matchPayload(a,b){return a&&b&&Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.hasOwn(a,k)&&a[k]===b[k]);}
 function plan(action,state,settings){
  const p=state?.assets,gear=byId(p?.gear),ships=byId(p?.port),d=p?.detail;
  const bad=issue=>({issue});
@@ -44,7 +42,7 @@ function plan(action,state,settings){
    row.locked!==1&&!linked.has(row.id)&&!(integer(row.stars)&&row.stars>0&&row.stars<=10);
  return {target,counts,change,candidate};
 }
-function result(id,risk=[],unknown=[],pass='No objection to bounded TEST scope'){
+function result(id,risk=[],unknown=[],pass='No objection to this rule'){
  return {kind:risk.length||unknown.length?'confirm':'allow',status:risk.length?'KNOWN_RISK':unknown.length?'UNKNOWN':'NO_OBJECTION',summary:id+': '+(risk.length||unknown.length?[...risk,...unknown].join('; '):pass),severe:risk,uncertain:unknown};
 }
 // A fresh material demand can identify a protected type without
@@ -111,4 +109,4 @@ const investment=rule('EQ04',p=>{
  if(!integer(stars)||stars>10)return result('EQ04',[],['Conversion target stars unresolved']);
  return result('EQ04',[],stars>=6?['Improved conversion target may change type']:[]);
 });
-module.exports=Object.freeze({testPayload,plan,collection,reserve,acquisition,investment,protectedDemandHint});
+module.exports=Object.freeze({plan,collection,reserve,acquisition,investment,protectedDemandHint});

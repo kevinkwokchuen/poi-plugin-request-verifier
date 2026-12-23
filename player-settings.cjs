@@ -4,7 +4,8 @@ const ship=require('./ship-acquisition.cjs'), remodel=require('./remodel-opportu
 const acquisition=require('./equipment-acquisition.cjs');
 const {createHash}=require('node:crypto');
 const {freshFormations}=require('./leveling.cjs')
-const key='plugin.rv-axios06.playerPolicyV10',v9Key='plugin.rv-axios06.playerPolicyV9',v8Key='plugin.rv-axios06.playerPolicyV8',v7Key='plugin.rv-axios06.playerPolicyV7',v6Key='plugin.rv-axios06.playerPolicyV6',v5Key='plugin.rv-axios06.playerPolicyV5',v4Key='plugin.rv-axios06.playerPolicyV4',v3Key='plugin.rv-axios06.playerPolicyV3',previousKey='plugin.rv-axios06.playerPolicyV2',legacyKey='plugin.rv-axios06.playerPolicyV1';
+const {policyKey:key,previousPolicy}=require('./settings-keys.cjs');
+const [legacyKey,previousKey,v3Key,v4Key,v5Key,v6Key,v7Key,v8Key,v9Key,v10Key]=Array.from({length:10},(_,i)=>previousPolicy(i+1));
 // Only a plugin update can enable the seasonal reserve. The clock,
 // saved settings and remote events cannot enable it.
 const SAURY_RESERVE_AVAILABLE=false;
@@ -44,11 +45,14 @@ function validate(x){
 const empty=()=>({shipCopies:[],gearCopies:[]});
 function accountKey(member){
  if(!/^[1-9][0-9]{0,15}$/.test(String(member)))return null;
+ // The hash input is part of the saved account identity, so it remains stable across upgrades.
  return createHash('sha256').update('rv-copies:'+member).digest('hex');
 }
 function stored(config,repair=false){
  // Import only exact previous shapes. Preserve all earlier records for rollback.
- const latest=config.get(key,null);
+ const active=config.get(key,undefined);
+ if(active!==undefined&&(typeof active!=='string'||!active))return null;
+ const latest=active===undefined?config.get(v10Key,null):active;
  const v9=latest??config.get(v9Key,null);
  const v8=v9??config.get(v8Key,null);
  const v7=v8??config.get(v7Key,null);
@@ -63,7 +67,7 @@ function stored(config,repair=false){
  const v3Keys=v4Keys.filter(k=>k!=='gearKeepAll');
  const v2Keys=v3Keys.filter(k=>k!=='SORTIE_SUPPLIES');
  if(raw===null){
-  // Pre-release V1 never recorded a copy owner. Preserve the old record,
+  // Schema V1 never recorded a copy owner. Preserve the old record,
   // carry its global preferences forward, and never guess an owner.
   const prior=config.get(legacyKey,null);
   if(prior===null)return {global:defaults(),accounts:{}};
@@ -136,6 +140,21 @@ function stored(config,repair=false){
  if(data.global.shipCopies.length||data.global.gearCopies.length)return null;
  return data;
 }
+// Copy only a valid complete record, preserving all original account and global values.
+// On failure, the original remains readable and the next load can retry.
+function migrate(config){
+ try{
+  if(config.get(key,undefined)!==undefined)return 'CURRENT';
+  if(!Array.from({length:10},(_,i)=>previousPolicy(i+1)).some(k=>config.get(k,null)!==null))return 'NONE';
+  const data=stored(config);
+  if(!data)return 'INVALID';
+  const raw=JSON.stringify(data);
+  if(raw.length>4000000)return 'INVALID';
+  if(config.get(key,undefined)!==undefined)return 'CURRENT';
+  config.set(key,raw);
+  return config.get(key,null)===raw?'MIGRATED':'UNCONFIRMED';
+ }catch{return 'UNCONFIRMED'}
+}
 function read(config,member,repair=false){
  try{
   const data=stored(config,repair);
@@ -182,8 +201,7 @@ function settings(policy){const p=validate(policy);if(!p)return null;
   gearKeepAll,rareEnabled,EQ02:rareEnabled||gearKeepAll.length>0,
   SHIP08:p.uncertainConsumption,
   sauryEnabled:SAURY_RESERVE_AVAILABLE&&p.sauryEnabled,
-  sauryFloor:SAURY_RESERVE_AVAILABLE&&p.sauryEnabled?p.sauryFloor:0,
-  protectedItemControls:Object.freeze([98,99]),playerSauryPolicy:true};
+  sauryFloor:SAURY_RESERVE_AVAILABLE&&p.sauryEnabled?p.sauryFloor:0};
 }
 function stamp(config,member){const p=read(config,member);return p===null?null:JSON.stringify(p);}
-module.exports=Object.freeze({key,defaults,toggles,validate,read,writeVerified,settings,stamp,SAURY_RESERVE_AVAILABLE});
+module.exports=Object.freeze({key,defaults,toggles,validate,migrate,read,writeVerified,settings,stamp,SAURY_RESERVE_AVAILABLE});

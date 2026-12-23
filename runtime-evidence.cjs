@@ -19,7 +19,7 @@ function selector(path,b,request){
  if(path===DETAIL&&exact(['api_id','api_slot_id'])&&num(b.api_id)&&num(b.api_slot_id))return {recipeId:num(b.api_id),targetId:num(b.api_slot_id)};
  return null;
 }
-function questRows(body,offline=false){
+function questRows(body){
  if(!plain(body)||!nonnegative(body.api_count)||body.api_count>4096||Object.hasOwn(body,'api_exec_count')&&(!nonnegative(body.api_exec_count)||body.api_exec_count>64))return null;
  if(body.api_list===null)return body.api_count===0?[]:null;
  if(!Array.isArray(body.api_list)||body.api_list.length>512)return null;
@@ -79,7 +79,7 @@ function detailPayload(body){
   out[k]=body[k];
  }
  // Field-pair observation only. Missing second demand/cost/choice fields remain
- // missing, not zero. No TEST recipe, assignment or eligibility proof.
+ // missing, not zero. Does not prove the recipe, assignment or eligibility.
  for(const stem of ['slot','useitem'])for(const suffix of ['','2']){
   const id='api_req_'+stem+'_id'+suffix,num='api_req_'+stem+'_num'+suffix;
   if(!Object.hasOwn(out,id)&&!Object.hasOwn(out,num)&&!(stem==='slot'&&!suffix))continue;

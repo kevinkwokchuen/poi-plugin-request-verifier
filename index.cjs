@@ -6,10 +6,9 @@ const policy=require('./player-settings.cjs')
 const PolicyPanel=require('./policy-panel.cjs')
 const {store} = require('views/create-store')
 const {randomUUID} = require('node:crypto')
-const {contextOk,selectView,verifyArchive} = require('./host-check.cjs')
-const probe = require('./probe.cjs')
+const {contextOk,uniqueView,selectView,findFrame} = require('./host-check.cjs')
+const requestInterceptor = require('./request-interceptor.cjs')
 const installMask = require('./leveling-mask.cjs')
-const servers = require('./servers.json')
 const cancelMessage = "Request canceled. The cat error screen is expected. Please reload the game."
 const {createFleet,targets,PORT,account}=require('./fleet.cjs')
 const {createOverlay}=require('./warning-overlay.cjs')
@@ -18,11 +17,11 @@ const {decodeFields}=require('./request-interpreter.cjs')
 const {GEAR,readPaths}=require('./runtime-state.cjs')
 const now=()=>performance.timeOrigin+performance.now()
 const subscribers = new Set()
-const enabledKey='plugin.rv-axios06.enabledV1'
+const {enabledKey,hideLockedKey,previousEnabled,previousHideLocked,readPreference,migratePreference}=require('./settings-keys.cjs')
 let saveTimer=null,unsaved=null
 let loaded=false,current=null,blocked=false,saving=false,cleaning=false,invalid=false,status="Verifier off"
-const available=()=>loaded&&contextOk(window,process,__dirname)
-const readPolicy=()=>policy.read(config,account(store.getState()))
+const available=()=>loaded&&contextOk(window,process,__dirname,store,config)
+const readPolicy=()=>{try{return policy.read(config,account(store.getState()))}catch{return null}}
 const canStart=()=>available()&&!current&&!blocked&&!saving&&!invalid&&!!readPolicy()
 function show(message){
   status=message
@@ -57,22 +56,10 @@ function refresh(s){
   if(!c.fleet.ready())return show("On · Monitoring game requests (incomplete game data)")
   show(c.fleet.equipmentReady()?"On · Monitoring game requests":"On · Monitoring game requests (equipment inventory unverified)")
 }
-function findFrame(view) {
-  const matches=[]
-  for (const frame of view.getWebContents().mainFrame.framesInSubtree) {
-    try {
-      const u=new URL(frame.url)
-      if (['http:','https:'].includes(u.protocol) && !u.port && servers.includes(u.hostname) &&
-          u.pathname==='/kcs2/index.php') matches.push({frame,origin:u.origin})
-    } catch {}
-  }
-  return matches.length===1 ? matches[0] : null
-}
-
 function call(c,cmd,arg=null){
   const args=[cmd,c.run,c.origin,cmd==='start'?targets:null,arg].map(x=>JSON.stringify(x))
   if(cmd==='start')args.push(decodeFields.toString(),installMask.toString())
-  return c.frame.executeJavaScript('('+probe.toString()+')('+args.join(',')+')')
+  return c.frame.executeJavaScript('('+requestInterceptor.toString()+')('+args.join(',')+')')
 }
 function listen(list,obj,type,fn){
   obj.addEventListener(type,fn)
@@ -291,17 +278,20 @@ function bindView(s,view){
   }
 }
 async function reconcile(s){
-  if(s!==current||!s.verified||blocked||!available())return
+  if(s!==current||!s.verified||blocked)return
+  if(!available()){disconnect(s,"Protection unavailable. Reload poi.");return}
   try{
     const view=selectView(window,store)
-    bindView(s,view||store.getState()?.layout?.webview?.ref||null)
+    bindView(s,view||uniqueView(window,store))
     if(s.navigating)return
     const found=view&&findFrame(view)
     if(s.conn&&s.conn.frame===found?.frame&&s.conn.origin===found.origin)return
     if(s.conn)disconnect(s,"On · Waiting for the game screen to reload")
     if(!found){refresh(s);schedule(s);return}
     await retiring
-    if(s!==current||s.navigating||s.conn||blocked||selectView(window,store)!==view||findFrame(view)?.frame!==found.frame)return
+    if(s!==current||s.navigating||s.conn||blocked||!available()||selectView(window,store)!==view)return
+    const checked=findFrame(view)
+    if(checked?.frame!==found.frame||checked.origin!==found.origin){schedule(s);return}
     const c=s.conn={...found,view,run:randomUUID(),fleet:createFleet(store),overlay:createOverlay(document,window),lastResponse:-1}
     c.started=true
     c.registration=Promise.resolve(call(c,'start'))
@@ -370,7 +360,7 @@ async function start(){
   const s=current={listeners:[],viewListeners:[],tries:0,verified:false}
   show("On · Checking poi")
   try{
-    if(!await verifyArchive(require('original-fs'),process.resourcesPath))throw Error()
+    if(!available())throw Error()
     if(current!==s)return
     s.verified=true
     listen(s.listeners,window,'unload',off)
@@ -380,8 +370,9 @@ async function start(){
       if(type==='game.start')s.navigating=false
       void reconcile(s)
     })
-    s.listeners.push(store.subscribe(()=>{
+    const unsubscribe=store.subscribe(()=>{
       if(current!==s)return
+      if(!available()){disconnect(s,"Protection unavailable. Reload poi.");return}
       const c=s.conn
       try{
         if(c?.ready){
@@ -399,7 +390,9 @@ async function start(){
         }
       }catch{cancel(c)}
       if(!c||!c.ready||c.view!==selectView(window,store))void reconcile(s)
-    }))
+    })
+    if(typeof unsubscribe!=='function')throw Error()
+    s.listeners.push(unsubscribe)
     await reconcile(s)
     if(s===current&&!s.conn?.ready)warn(s.message||"Request Verifier is waiting for the game.")
   }catch{if(current===s){off();warn("Request Verifier couldn’t verify this poi installation.")}}
@@ -477,13 +470,15 @@ function Panel() {
   },[])
   const e=React.createElement
   if (!window.isMain) return e('p',null,t("Open Request Verifier in the main poi window."))
+  const supported=available()
+  if(!supported&&!current)return e('p',{role:'status'},t("Unavailable in this environment"))
   const session=current, checked=!!session && !session.ending
   const canArm=canStart(),canStop=checked
-  const c=session?.conn,member=account(store.getState()),generation=session?.generation
+  const c=session?.conn,member=supported?account(store.getState()):null,generation=session?.generation
   const editorCurrent=()=>current===session&&session?.generation===generation&&
-    session?.conn===c&&member===account(store.getState())
-  const recovering=!session && (invalid || !readPolicy())
-  const display=!available()?t("Unavailable in this environment"):saving?t("Checking saved settings…"):
+    session?.conn===c&&available()&&member===account(store.getState())
+  const recovering=!session && supported && (invalid || !readPolicy())
+  const display=!supported?t("Unavailable in this environment"):saving?t("Checking saved settings…"):
     recovering?t("Check saved settings"):status==="Verifier off"?'':L.statusText(status,true)
   return e('div',{className:'rv-panel-root'},
     e('section',{className:'rv-verifier-switch',style:{margin:'8px 12px',padding:'12px',border:'1px solid #52606b',borderRadius:6,display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap'}},
@@ -493,7 +488,7 @@ function Panel() {
         e('span',{style:{width:13,height:13,borderRadius:'50%',background:checked?'#9ce1cb':'#aebbc5'},'aria-hidden':true}),checked?t("On"):t("Off"))),
     unsaved!==null&&e('p',{role:'alert'},t("Couldn’t confirm that the {state} setting was saved. Restarting poi may restore the previous choice.",{state:unsaved?t("On"):t("Off")})),
     recovering&&e('p',{role:'status'},t("Try changing one setting. Confirm that it saves before turning the verifier back on manually.")),
-    e(PolicyPanel,{key:[checked,c?.run,session?.generation,member].join('-'),busy:saving||cleaning||(!checked&&!recovering),armed:checked,inactive:!checked&&!recovering,
+    supported&&e(PolicyPanel,{key:[checked,c?.run,session?.generation,member].join('-'),busy:saving||cleaning||(!checked&&!recovering),armed:checked,inactive:!checked&&!recovering,
       member,canSave:()=>editorCurrent()&&!saving&&!cleaning&&available(),
       onSave:draft=>editorCurrent()?savePolicy(draft,member):'BUSY'}))
 }
@@ -502,8 +497,11 @@ exports.pluginDidLoad=()=>{
   loaded=true
   show(status)
   if(!available())return
+  policy.migrate(config)
+  migratePreference(config,enabledKey,previousEnabled)
+  migratePreference(config,hideLockedKey,previousHideLocked)
   let enabled
-  try{enabled=config.get(enabledKey,false)}catch{}
+  try{enabled=readPreference(config,enabledKey,previousEnabled,false)}catch{}
   if(enabled===true){
     if(canStart())void start()
     else warn("Request Verifier is set to On but couldn’t start. Check your settings.")

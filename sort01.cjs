@@ -38,6 +38,6 @@ function assess(action,state){
  if(severe.length)return result('confirm','KNOWN_RISK','SORT01: heavily damaged '+describe+
    (uncertain.length?'; also '+uncertain.join('; '):'')+'. Proceed once or cancel.',severe,uncertain);
  if(uncertain.length)return result('confirm','UNKNOWN','SORT01: '+uncertain.join('; ')+'. Confirm or cancel.',[],uncertain);
- return result('allow','NO_OBJECTION','SORT01: no heavily damaged participant in qualified offline normal fleet; no objection to this rule alone.');
+ return result('allow','NO_OBJECTION','SORT01: no heavily damaged participant in qualified normal fleet; no objection to this rule alone.');
 }
 module.exports=Object.freeze({id:'SORT01',action:START,assess});

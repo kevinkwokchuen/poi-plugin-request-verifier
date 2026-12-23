@@ -1,6 +1,6 @@
 'use strict';
 // Minimal factual master projection. No player IDs, assets or current-server eligibility inference.
-const PATH='/kcsapi/api_start2/getData', ORIGIN='https://rv.invalid';
+const PATH='/kcsapi/api_start2/getData';
 const positive=n=>Number.isSafeInteger(n)&&n>0;
 const quantity=n=>Number.isSafeInteger(n)&&n>=0&&n<=10000?n:null;
 const name=n=>typeof n==='string'&&n.length>0&&n.length<=100&&!/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(n)?n:null;
@@ -26,21 +26,8 @@ function inspectStore(state){
  return {data:project(...rows)};
 }
 const fromStore=state=>inspectStore(state)?.data??null;
-const synthetic=i=>Array.isArray(i)&&i[1]===PATH&&i[2]===ORIGIN+PATH;
-function createMaster(){
- let current=null,lastTime=0;
- function invalidate(_method,info){if(!synthetic(info))return false;current=null;return true;}
- function response(method,info,raw,_post,time){
-  if(!synthetic(info))return false;current=null;
-  if(method!=='POST'||typeof raw!=='string'||raw.length>8388608||!Number.isSafeInteger(time)||time<=lastTime)return true;
-  lastTime=time;try{const env=JSON.parse(raw);const data=env.api_result===1?fromBody(env.api_data):null;if(data)current={time,data,commit:'PENDING'};}catch{}return true;
- }
- function match(time,data){if(!current||current.time!==time||current.commit!=='PENDING')return false;current.commit=data&&JSON.stringify(data)===JSON.stringify(current.data)?'MATCH':'MISMATCH';return true;}
- function read(){return current?.commit==='MATCH'?current.data:null;}
- return Object.freeze({request:invalidate,error:info=>invalidate(null,info),response,match,read});
-}
 function lookup(state,kind,id){const rows=state?.assets?.master?.[kind];if(!positive(id)||!Array.isArray(rows))return null;const found=rows.find(r=>r.id===id);return found??null;}
 function typeLabel(state,kind,id,fallback){const n=lookup(state,kind,id)?.name;return (n?n+' ':fallback?fallback+' ':'')+'('+(kind==='ships'?'S':'E')+id+')';}
 function ownedLabel(state,kind,row){return row?typeLabel(state,kind,row.master)+' #'+row.id:'#?';}
 function instanceLabel(state,kind,id){const rows=kind==='ships'?state?.assets?.port:state?.assets?.gear;const row=Array.isArray(rows)?rows.find(r=>r.id===id):null;return row?ownedLabel(state,kind,row):'#'+id;}
-module.exports=Object.freeze({PATH,fromBody,inspectStore,fromStore,createMaster,lookup,typeLabel,ownedLabel,instanceLabel});
+module.exports=Object.freeze({PATH,fromBody,inspectStore,fromStore,lookup,typeLabel,ownedLabel,instanceLabel});

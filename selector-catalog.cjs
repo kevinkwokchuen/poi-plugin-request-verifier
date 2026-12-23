@@ -48,14 +48,14 @@ function activeFloor(list,id){
 }
 function carrierFloor(list,id,value){if(!positive(id)||!Number.isSafeInteger(value)||value<0||value>4096||!remodel.carrierSources(id).length)return list;const old=activeFloor(list,id);return value?[...list.filter(x=>x.equipment!==id),{...old,equipment:id,minCarriers:value}]:list.filter(x=>x.equipment!==id);}
 const compareShipCopies=(a,b)=>(b.lv??0)-(a.lv??0)||a.id-b.id;
-function groups(catalog,ownedShips,ownedGear,fixtureNames=[]){
- const sm=new Map(catalog.ships.map(r=>[r.id,r])),em=new Map(catalog.gear.map(r=>[r.id,r])),g=new Map(),equipment=new Map(),assignments=new Map();let missingShips=0,missingGear=0;const historical=rows(fixtureNames);
+function groups(catalog,ownedShips,ownedGear){
+ const sm=new Map(catalog.ships.map(r=>[r.id,r])),em=new Map(catalog.gear.map(r=>[r.id,r])),g=new Map(),equipment=new Map(),assignments=new Map();let missingShips=0,missingGear=0;
  for(const s of ownedShips??[]){if(!positive(s?.id)||!positive(s.master))continue;const r=sm.get(s.master);for(const id of [...(s.slots??[]),s.ex])if(positive(id)){const v=r?.name??'Ship name unavailable';assignments.set(id,assignments.has(id)?'Assignment unclear':v);}if(!r){missingShips++;continue;}const key=r.family===null?'form:'+r.id:'family:'+r.family;if(!g.has(key))g.set(key,{key,name:r.familyName??r.name,display:r,family:r.family,forms:new Map(),count:0});const group=g.get(key);if(!group.forms.has(r.id))group.forms.set(r.id,{...r,copies:[]});group.forms.get(r.id).copies.push({id:s.id,master:s.master,lv:s.lv,locked:s.locked});group.count++;}
  for(const s of ownedGear??[]){if(!positive(s?.id)||!positive(s.master))continue;const r=em.get(s.master);if(!r){missingGear++;continue;}if(!equipment.has(r.id))equipment.set(r.id,{...r,copies:[]});equipment.get(r.id).copies.push({id:s.id,master:s.master,stars:s.stars,locked:s.locked,assignment:assignments.get(s.id)??null});}
  const sort=(a,b)=>a.name.localeCompare(b.name,'ja');const ships=[...g.values()].map(x=>{
   // Begin with owned families; expand exact documented members, preferring current master names.
   const family=x.family===null?null:ship.family(x.family),ids=family?.members??[...x.forms.keys()];
-  const forms=[];let missingForms=0;for(const id of ids){const owned=x.forms.get(id),current=sm.get(id),fallback=historical.get(id);if(owned){forms.push({...owned,copies:owned.copies.sort(compareShipCopies)});continue;}if(current){forms.push({...current,copies:[]});continue;}if(fallback){forms.push({...fallback,owned:0,family:x.family,familyName:null,forms:[],historical:true,copies:[]});continue;}missingForms++;}
+  const forms=[];let missingForms=0;for(const id of ids){const owned=x.forms.get(id),current=sm.get(id);if(owned){forms.push({...owned,copies:owned.copies.sort(compareShipCopies)});continue;}if(current){forms.push({...current,copies:[]});continue;}missingForms++;}
   const root=forms.find(f=>f.id===x.family);return {...x,name:root?.name??x.name,display:root??x.display,forms,missingForms};
  }).sort(sort);const gear=[...equipment.values()].map(r=>({...r,copies:r.copies.sort((a,b)=>(b.stars??0)-(a.stars??0)||a.id-b.id)})).sort(sort);return {ships,gear,missingShips,missingGear};
 }

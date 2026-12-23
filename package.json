@@ -1,6 +1,6 @@
 {
   "name": "poi-plugin-request-verifier",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Warns you before unintended actions.",
   "main": "index.cjs",
   "poiPlugin": {
@@ -60,7 +60,7 @@
     "modernization-rules.cjs",
     "player-settings.cjs",
     "policy-panel.cjs",
-    "probe.cjs",
+    "request-interceptor.cjs",
     "projection.cjs",
     "refit.cjs",
     "remodel-opportunity-data.json",
@@ -73,6 +73,7 @@
     "runtime-state.cjs",
     "selector-catalog.cjs",
     "servers.json",
+    "settings-keys.cjs",
     "settings-style.cjs",
     "ship-acquisition-data.json",
     "ship-acquisition.cjs",
