@@ -2,7 +2,8 @@
 
 English · [简体中文](README.zh-CN.md)
 
-**1.0.0-beta.1 · Prerelease candidate**  
+**1.0.0-beta.2 · Prerelease candidate**
+
 The interface follows poi’s language setting. English is used if a translation is unavailable.
 
 Request Verifier checks supported actions before the game sends them. It can warn you about heavy damage, incomplete supplies, or the loss of ships and equipment you want to keep. You stay in control of the game.
@@ -11,7 +12,7 @@ Request Verifier checks supported actions before the game sends them. It can war
 
 This beta supports the original Windows x64 build of poi 12.0.1 with Electron 44.0.0. The plugin checks the exact application archive at startup. The multilingual layout still needs verification inside poi.
 
-If upgrading from an earlier test build, disable it first.
+If upgrading from an earlier test build, disable it first and close poi before replacing it. Saved Request Verifier settings are retained. You may need to set poi’s own plugin enable, favorite and window preferences again.
 
 ## Getting started
 

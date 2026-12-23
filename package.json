@@ -1,11 +1,11 @@
 {
   "name": "poi-plugin-request-verifier",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0-beta.2",
   "private": true,
   "description": "Warns you before unintended actions.",
   "main": "index.cjs",
   "poiPlugin": {
-    "id": "rv-axios06",
+    "id": "poi-plugin-request-verifier",
     "icon": "fa/shield-halved",
     "name": "Request Verifier",
     "title": "Request Verifier",
