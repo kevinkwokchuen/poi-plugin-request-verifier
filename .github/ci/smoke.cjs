@@ -323,6 +323,32 @@ for (let version = 1; version <= 10; version++) {
   assert.equal(policy.migrate(f.config), 'CURRENT')
   assert.equal(f.writes.length, 1)
 }
+// The two last-ship counting modes are mutually exclusive. Prefer per-form
+// protection for records that previously enabled both, without losing copies.
+for (const combined of [false, true]) {
+  for (const separate of [false, true]) {
+    const record = structuredClone(canonical)
+    Object.assign(record.global, { SHIP01: combined, SHIP01_EXACT: separate })
+    const raw = JSON.stringify(record),
+      expected = structuredClone(record)
+    expected.global.SHIP01 = combined && !separate
+    for (const active of [false, true]) {
+      const source = active ? keys.policyKey : keys.previousPolicy(10),
+        f = fixture([[source, raw]])
+      assert.deepEqual(policy.read(f.config, '77'), { ...expected.global, ...account77 })
+      assert.equal(
+        policy.migrate(f.config),
+        active && !(combined && separate) ? 'CURRENT' : 'MIGRATED'
+      )
+      assert.deepEqual(JSON.parse(f.values.get(keys.policyKey)), expected)
+      if (!active) assert.equal(f.values.get(source), raw)
+      const writes = f.writes.length
+      assert.equal(policy.migrate(f.config), 'CURRENT')
+      assert.equal(f.writes.length, writes)
+      assert.deepEqual(policy.read(f.config, '88'), { ...expected.global, ...account88 })
+    }
+  }
+}
 const fresh = fixture()
 assert.equal(policy.migrate(fresh.config), 'NONE')
 assert.equal(fresh.writes.length, 0)

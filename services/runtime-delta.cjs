@@ -61,6 +61,9 @@ function decode(path, b, request) {
       const value = b[field]
       if (!exact([field]) || typeof value !== 'string') return null
       if (value === '1,2') return { deckIds: [1, 2] }
+      // Some API references describe the compact combined-fleet selector.
+      // Keep its wire form paired; both decks must still be confirmed.
+      if (value === '12') return { deckIds: [1, 2], compact: true }
       return /^[1-4]$/.test(value) ? { deckIds: [Number(value)] } : null
     }
     if (!positiveText(b[field])) return null
