@@ -1018,13 +1018,13 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
           t('All Forms Combined'),
           t('Count all forms of a ship together. Warn before you lose the last one.'),
           draft.SHIP01,
-          (v) => set('SHIP01', v)
+          (v) => update((p) => ({ ...p, SHIP01: v, SHIP01_EXACT: v ? false : p.SHIP01_EXACT }))
         ),
         option(
           t('Each Form Separately'),
           t('Count each form separately. Warn before you lose the last ship of any form.'),
           draft.SHIP01_EXACT,
-          (v) => set('SHIP01_EXACT', v)
+          (v) => update((p) => ({ ...p, SHIP01_EXACT: v, SHIP01: v ? false : p.SHIP01 }))
         ),
         pref(
           'shipProtection',

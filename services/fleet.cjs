@@ -5,10 +5,20 @@ const { fromStore } = require('../engine/master-data.cjs')
 const { participants, eventMaps } = require('../engine/combined.cjs')
 const R = require('../bridge/request-interpreter.cjs')
 const { evaluateAction } = require('../engine/engine.cjs')
-const { createRuntimeState, PORT, GEAR, REQUIRE, readPaths } = require('./runtime-state.cjs')
+const {
+  createRuntimeState,
+  PORT,
+  GEAR,
+  REQUIRE,
+  readPaths,
+  recognized,
+  startupPath,
+} = require('./runtime-state.cjs')
 const extra = require('./runtime-evidence.cjs')
 const policy = require('../settings/player-settings.cjs')
 const monitor = require('./sortie-monitor.cjs')
+const { SHIP3, SHIPDECK } = require('./runtime-delta.cjs')
+const MAPINFO = '/kcsapi/api_get_member/mapinfo'
 const targets = Object.freeze({
   '/kcsapi/api_req_map/start': R.START,
   '/kcsapi/api_req_mission/start': R.EXP_ACTION,
@@ -79,10 +89,11 @@ function copyScope(s, action) {
 
 const account = (state) => member(state?.info?.basic?.api_member_id)
 const { plan } = require('../rules/leveling.cjs')
-function createFleet(store) {
+function createFleet(store, reportUnknown = () => {}, clock = () => performance.now()) {
   let identity = account(store.getState()),
     events = [],
     pending = null,
+    companion = null,
     version = 0,
     changing = false
   let retreatVisit = null
@@ -91,17 +102,44 @@ function createFleet(store) {
     released = null,
     departure = null,
     map = null
-  const evidence = createRuntimeState()
+  const evidence = createRuntimeState({ clock })
+  // Poi delivers responses without a unique request ID. Keep unresolved
+  // reads across account/visit resets; all overlapping replies are ambiguous,
+  // regardless of arrival order. A bounded debt cannot become trusted again
+  // by overflowing or by resetting local projections.
+  const reads = new Map()
+  function invalidateRead(path) {
+    const entry = reads.get(path)
+    if (entry) entry.ambiguous = true
+  }
+  function observeRead(kind, d) {
+    if (![SHIP3, SHIPDECK, MAPINFO].includes(d.path)) return true
+    const entry = reads.get(d.path)
+    if (kind === 'request') {
+      if (!entry) reads.set(d.path, { count: 1, first: d.time, ambiguous: false })
+      else {
+        entry.ambiguous = true
+        if (entry.count < 64) entry.count++
+        else entry.overflow = true
+      }
+      return true
+    }
+    if (!entry || !Number.isSafeInteger(d.time) || d.time < entry.first) return false
+    const trusted = !entry.ambiguous
+    if (!entry.overflow && --entry.count === 0) reads.delete(d.path)
+    return trusted
+  }
   // An already logged-in account can have an equipment index from before On.
   // Its identity must stay stable through the first matched home port.
   let existing = identity ? store.getState().info?.equips : null
   function reset() {
+    for (const path of reads.keys()) invalidateRead(path)
     retreatVisit = null
     departure = null
     map = null
     released = null
     events = []
-    pending = null
+    pending = companion = null
     producer = null
     changing = false
     conflict = false
@@ -129,7 +167,12 @@ function createFleet(store) {
   }
   function ingest(kind, d) {
     const state = store.getState()
-    if (!observe() && kind === 'response' && !producer) return false
+    const observed = observe()
+    const trusted = observeRead(kind, d)
+    if (!observed && kind === 'response' && !producer) {
+      if (d.path === GEAR) evidence.response(d, state)
+      return false
+    }
     // A navigation event can interleave with another read, a PORT, or
     // a confirmed disposal. It must not consume that exchange's pairing.
     if (readPaths.includes(d.path) || evidence.separateGear(kind, d.path)) {
@@ -143,17 +186,39 @@ function createFleet(store) {
         reset()
         return false
       }
-      if (d.path === routes[2]) events = ok ? eventMaps(d.body) : []
+      if (d.path === MAPINFO) events = ok && trusted ? eventMaps(d.body) : []
+      if (ok && d.path === '/kcsapi/api_get_member/ship2')
+        map = monitor.observeRefreshDamage(map, state, d.body)
       if (!pending && !evidence.status().reading) changing = false
       return ok
     }
     if (kind === 'request') {
-      if (pending) reset()
+      const unrecognized =
+        !Object.hasOwn(targets, d.path) && !recognized(d.path) && !monitor.recognized(d.path)
+      if (unrecognized) reportUnknown(d.path)
+      if (unrecognized || startupPath(d.path)) {
+        // A new session or unfamiliar action may invalidate event eligibility.
+        events = []
+        invalidateRead(MAPINFO)
+      }
+      if (d.path === PORT && pending === GEAR && evidence.moveGearToSide()) pending = null
+      const overlap =
+        pending &&
+        !companion &&
+        map?.phases > 0 &&
+        !map.finished &&
+        !map.overlap &&
+        monitor.current(map, state) &&
+        evidence.status().synchronized &&
+        monitor.refreshPair(pending, d.path)
+      if (overlap) companion = pending
+      else if (pending) reset()
       pending = d.path
       producer = [PORT, REQUIRE].includes(d.path)
         ? { method: d.method, path: d.path, time: d.time }
         : null
       if (d.path === PORT) {
+        invalidateRead(MAPINFO)
         events = []
         map = null
         retreatVisit = null
@@ -164,12 +229,36 @@ function createFleet(store) {
         map = null
       }
       map = monitor.request(map, d)
-      evidence.request(d, targets[d.path] === released?.action ? released : null)
+      if (overlap && map) map = { ...map, overlap: true }
+      const requested = evidence.request(
+        d,
+        targets[d.path] === released?.action ? released : null,
+        !!overlap,
+        unrecognized
+      )
+      if (overlap && !requested) reset()
       released = null
       return false
     }
+    if (!trusted && [SHIP3, SHIPDECK].includes(d.path)) {
+      // A completed but ambiguous read may drain its slot; it supplies no
+      // inventory, HP, route or damage-control authority. Do not consume a
+      // different in-flight exchange or discard known lower battle HP.
+      if (companion === d.path) [pending, companion] = [companion, pending]
+      if (pending === d.path) {
+        pending = companion
+        companion = null
+        evidence.response(d, state, false, true)
+      } else evidence.retire()
+      map = monitor.rejectRefresh(map)
+      version++
+      if (!pending) changing = false
+      return false
+    }
+    if (companion === d.path) [pending, companion] = [companion, pending]
     const paired = pending === d.path
-    pending = null
+    pending = companion
+    companion = null
     version++
     if (producer) {
       conflict = member(d.body?.api_basic?.api_member_id) !== identity
@@ -182,6 +271,14 @@ function createFleet(store) {
     const warm = existing && d.path === PORT && paired && state.info?.equips === existing
     existing = null
     const ok = evidence.response(d, state, warm)
+    if (
+      d.path === PORT ||
+      startupPath(d.path) ||
+      (!Object.hasOwn(targets, d.path) && !recognized(d.path) && !monitor.recognized(d.path))
+    ) {
+      invalidateRead(MAPINFO)
+      events = []
+    }
     if (!paired || !evidence.status().synchronized) {
       reset()
       return false
@@ -208,9 +305,20 @@ function createFleet(store) {
         retreatVisit = { key: visitKey(s), result: false }
       }
       departure = null
-    } else if (map) map = monitor.evidence(map, state, d)
+    } else if (map) {
+      const overlap = map.overlap
+      map = monitor.evidence(map, state, d)
+      if (map && monitor.isResult(d.path)) map = { ...map, resultVerified: !!ok }
+      if (
+        overlap &&
+        (evidence.status().account !== 'BOUND' ||
+          !evidence.status().master ||
+          (monitor.isResult(d.path) && !ok))
+      )
+        map = null
+    }
     if (retreatVisit && d.path === '/kcsapi/api_req_sortie/battleresult') retreatVisit.result = true
-    changing = false
+    if (!pending) changing = false
     return !!ok || Object.hasOwn(targets, d.path)
   }
   // Only complete, account-matched sources can establish that a copy is gone.
@@ -221,16 +329,21 @@ function createFleet(store) {
     const action = targets[path]
     const remodeled = path === '/kcsapi/api_get_member/ship3' ? evidence.status().remodeled : null
     const ship = path === PORT || remodeled || action === R.SHIP_ACTION || action === R.MOD_ACTION
-    const gear = path === REQUIRE || path === GEAR || updates.managed.has(action) || remodeled
+    const gear =
+      path === REQUIRE ||
+      path === GEAR ||
+      (path === PORT && evidence.status().portGear) ||
+      updates.managed.has(action) ||
+      remodeled
     if (!ship && !gear) return null
-    const state = evidence.read(store.getState())
+    const state = evidence.read(store.getState(), !!gear)
     if (!state.contextReady) return null
     return {
       member: identity,
       remodeled,
       shipCopies: ship ? state.assets.port : null,
       gearCopies:
-        gear && state.assets.gearEvidence && !evidence.status().refitting
+        gear && state.assets.gearRetirement && !evidence.status().refitting
           ? state.assets.gear
           : null,
     }
@@ -291,7 +404,13 @@ function createFleet(store) {
     )
       throw Error('IDENTITY')
     const stock = store.getState()
-    if (changing || pending || evidence.status().reading) throw Error('REFRESH')
+    const status = evidence.status()
+    if (
+      changing ||
+      pending ||
+      (action.action === R.ADVANCE ? status.advanceReading : status.reading)
+    )
+      throw Error('REFRESH')
     if (action.action === R.ADVANCE) {
       const gate = leveling(p, true)
       if (gate?.retreat) return { verdict: { kind: 'retreat', node: gate.retreat } }
@@ -457,6 +576,21 @@ function createFleet(store) {
     inventory,
     dismantleSelection,
     waitingForRead,
+    diagnosticRefresh() {
+      if (companion || (pending && map?.overlap)) return 'BATTLE_RESULT_AND_SHIP_DECK'
+      if (pending === GEAR) return 'EQUIPMENT_LIST'
+      if (pending === PORT) return 'PORT'
+      if (pending === REQUIRE) return 'REQUIRE_INFO'
+      if (pending === '/kcsapi/api_get_member/ship_deck') return 'SHIP_DECK'
+      if (pending === '/kcsapi/api_get_member/ship3') return 'SHIP_DETAILS'
+      if (
+        pending === '/kcsapi/api_req_sortie/battleresult' ||
+        pending === '/kcsapi/api_req_combined_battle/battleresult'
+      )
+        return 'BATTLE_RESULT'
+      if (pending || changing) return 'OTHER_REFRESH'
+      return evidence.status().reading ? 'NAVIGATION_READ' : 'NONE'
+    },
     settingsChanged() {
       version++
     },
@@ -464,6 +598,16 @@ function createFleet(store) {
       changing = true
       version++
     },
+    resultReady: () =>
+      !!(
+        identity &&
+        !conflict &&
+        !pending &&
+        !changing &&
+        map?.finished &&
+        map.resultMatched &&
+        monitor.current(map, store.getState())
+      ),
     // The monitor pairs the requested deck selector and owned roster
     // with the matching response and Poi's committed HP, even after PORT expiry.
     deckReady: () =>
@@ -475,6 +619,20 @@ function createFleet(store) {
         map?.finished &&
         map.observedSlots &&
         monitor.current(map, store.getState())
+      ),
+    pairReady: () =>
+      !!(
+        identity &&
+        !conflict &&
+        !pending &&
+        !changing &&
+        map?.finished &&
+        map.resultMatched &&
+        (map.pairDeck || map.observedSlots) &&
+        map.resultVerified &&
+        (map.resultHealth || map.radarPhase) &&
+        monitor.current(map, store.getState()) &&
+        monitor.consistentPair(map, store.getState())
       ),
     refitting: () => evidence.status().refitting,
     sortieStatus(enabled, skipTerminal, damageControl) {

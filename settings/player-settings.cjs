@@ -167,7 +167,11 @@ function validate(x) {
   )
     return null
   const raw = JSON.stringify(x)
-  return raw.length <= 120000 ? JSON.parse(raw) : null
+  if (raw.length > 120000) return null
+  const normalized = JSON.parse(raw)
+  // Per-form protection includes the last copy of the whole family.
+  if (normalized.SHIP01_EXACT) normalized.SHIP01 = false
+  return normalized
 }
 // Store one global settings record and only the per-account copy lists.
 // A single serialized write keeps both parts of a panel edit together.
@@ -218,8 +222,9 @@ function stored(config, repair = false) {
     if (exact(p, v4Keys)) p.skipTaiha22B = true
     if (exact(p, v5Keys)) p.damageControl = true
     if (exact(p, v6Keys)) p.leveling = levelingDefaults()
-    if (!validate(p)) return null
-    return { global: { ...p, ...empty() }, accounts: {} }
+    const normalized = validate(p)
+    if (!normalized) return null
+    return { global: { ...normalized, ...empty() }, accounts: {} }
   }
   if (typeof raw !== 'string' || raw.length > 4000000) return null
   let data
@@ -282,7 +287,8 @@ function stored(config, repair = false) {
   }
   // Recovery is only for editing. Never arm from a repaired draft or
   // replace an unreadable account map. Keep valid global choices intact.
-  if (!validate(data.global)) {
+  let normalized = validate(data.global)
+  if (!normalized) {
     if (!repair || !obj(data.global)) return null
     const g = data.global,
       base = defaults()
@@ -290,17 +296,29 @@ function stored(config, repair = false) {
     if (!int(g.shipLevelThreshold, 1, 999)) g.shipLevelThreshold = base.shipLevelThreshold
     if (!int(g.sauryFloor, 0, 4096)) g.sauryFloor = base.sauryFloor
     if (!g.sauryFloor) g.sauryEnabled = false
-    if (!validate(g)) return null
+    normalized = validate(g)
+    if (!normalized) return null
     data.recovering = true
   }
-  if (data.global.shipCopies.length || data.global.gearCopies.length) return null
+  if (normalized.shipCopies.length || normalized.gearCopies.length) return null
+  data.global = normalized
   return data
 }
-// Copy only a valid complete record, preserving all original account and global values.
+// Migrate only complete valid records, preserving account data and unrelated choices.
 // On failure, the original remains readable and the next load can retry.
 function migrate(config) {
   try {
-    if (config.get(key, undefined) !== undefined) return 'CURRENT'
+    const active = config.get(key, undefined)
+    if (active !== undefined) {
+      const data = stored(config)
+      if (!data || !data.global.SHIP01_EXACT || JSON.parse(active).global.SHIP01 !== true)
+        return 'CURRENT'
+      const raw = JSON.stringify(data)
+      if (raw.length > 4000000) return 'UNCONFIRMED'
+      if (config.get(key, undefined) !== active) return 'CURRENT'
+      config.set(key, raw)
+      return config.get(key, null) === raw ? 'MIGRATED' : 'UNCONFIRMED'
+    }
     if (
       !Array.from({ length: 10 }, (_, i) => previousPolicy(i + 1)).some(
         (k) => config.get(k, null) !== null

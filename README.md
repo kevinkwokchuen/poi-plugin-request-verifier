@@ -102,6 +102,7 @@ Changing settings cancels any pending request. If the game's cat error screen ap
 - **Incomplete game data:** Check your fleet or equipment yourself before continuing.
 - **Settings won't save or the verifier won't start:** Try changing one option, confirm it saved, then manually turn Verifier back on. The plugin won't overwrite settings it can't read. If a save cannot be confirmed while the verifier is on, affected requests may be canceled.
 - **The request interceptor cannot connect or the verifier did not shut down cleanly:** Reload poi.
+- **A request is canceled unexpectedly:** Open poi's developer tools and filter the Console for `[Request Verifier]`. Share only the matching diagnostic lines when reporting a bug; they contain reason codes, not game request data.
 
 ## Acknowledgements and license
 

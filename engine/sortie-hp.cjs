@@ -132,6 +132,20 @@ function phaseHp(packet, rows, split, previous) {
           : null)
       if (!v.api_stage3 && !v.api_stage3_combined && flags?.[2] !== 0) valid = false
     } else if (
+      [
+        'api_air_base_injection',
+        'api_air_base_attack',
+        'api_support_info',
+        'api_n_support_info',
+        'api_friendly_battle',
+        'api_friendly_kouku',
+      ].includes(key)
+    ) {
+      // Poi's simulator applies these to the enemy, land bases, or NPC
+      // friendly fleet, never the player's participating ships. The actual
+      // projected player HP must still match Poi's result for clearance.
+      continue
+    } else if (
       typeof v === 'object' &&
       (v.api_fdam || v.api_damage || v.api_stage3 || v.api_df_list)
     )
