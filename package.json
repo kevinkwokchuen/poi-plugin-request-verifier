@@ -30,6 +30,7 @@
     "LICENSE",
     "NOTICE.md",
     "README.md",
+    "README.en.md",
     "README.zh-CN.md",
     "bridge/leveling-mask.cjs",
     "bridge/request-interceptor.cjs",
