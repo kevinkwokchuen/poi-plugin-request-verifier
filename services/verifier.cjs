@@ -11,6 +11,8 @@ const { contextOk, uniqueView, selectView, findFrame } = require('./host-check.c
 const requestInterceptor = require('../bridge/request-interceptor.cjs')
 const installMask = require('../bridge/leveling-mask.cjs')
 const cancelMessage = 'Request canceled. The cat error screen is expected. Please reload the game.'
+const initializationWarning =
+  'Insufficient data to verify this action. Please return to port to restore protection.'
 const protectionLost =
   'Request Verifier is on, but protection is unavailable. Game actions may go through without a warning.'
 const { createFleet, targets, PORT, account } = require('./fleet.cjs')
@@ -49,6 +51,7 @@ const diagnosticReasons = new Set([
   'INVALID_REQUEST',
   'ADVANCE_REFRESH_TIMEOUT',
   'ADVANCE_REFRESH_UNVERIFIED',
+  'INITIALIZATION_DATA_UNAVAILABLE',
   'CONFIRMATION_TIMEOUT',
   'HANDOFF_TIMEOUT',
   'CHANGED',
@@ -180,7 +183,8 @@ function call(c, cmd, arg = null) {
   const args = [cmd, c.run, c.origin, cmd === 'start' ? targets : null, arg].map((x) =>
     JSON.stringify(x)
   )
-  if (cmd === 'start') args.push(decodeFields.toString(), installMask.toString())
+  if (cmd === 'start')
+    args.push(decodeFields.toString(), installMask.toString(), JSON.stringify(c.initializing))
   return c.frame.executeJavaScript(
     '(' + requestInterceptor.toString() + ')(' + args.join(',') + ')'
   )
@@ -284,6 +288,7 @@ function cancel(c, reason = 'CONTEXT_CHANGED') {
   refresh(current)
 }
 function interrupt(c) {
+  c.initializing = false
   if (current) current.generation = (current.generation || 0) + 1
   cancel(c, 'CONTEXT_RESET')
   c.fleet.reset()
@@ -301,10 +306,15 @@ function decide(c, h, allow) {
       saving ||
       invalid ||
       policy.stamp(config, c.fleet.account()) !== h.policy ||
-      c.fleet.assess(h.action, readPolicy()).stamp !== h.stamp
+      c.fleet.assess(h.action, readPolicy(), c.initializing).stamp !== h.stamp ||
+      (h.initialization && !c.initializing)
     )
       return cancel(c)
     c.fleet.retire(h.action)
+    if (h.initialization) {
+      diagnose('INITIALIZATION_DATA_UNAVAILABLE', h.action.action)
+      warn(initializationWarning)
+    }
     closePrompt(c)
     send(c, 'allow', { id: h.id })
     refresh(current)
@@ -326,7 +336,7 @@ function hold(c, { id, fields: action }) {
         return refresh(current)
       }
     }
-    const { state, verdict, stamp } = c.fleet.assess(action, p)
+    const { state, verdict, stamp } = c.fleet.assess(action, p, c.initializing)
     if (verdict.kind === 'retreat') {
       diagnose('LEVELING_RETREAT', action.action)
       c.retiredLevel = { id, node: verdict.node }
@@ -335,6 +345,21 @@ function hold(c, { id, fields: action }) {
     }
     const h = (c.hold = { state, action, id, stamp, policy: JSON.stringify(p), until: Infinity })
     if (verdict.kind === 'allow') return decide(c, h, true)
+    // Only missing evidence in the first authenticated attachment qualifies.
+    // Positive findings, invalid requests and operational faults retain their existing handling.
+    if (
+      c.initializing &&
+      verdict.kind === 'confirm' &&
+      verdict.status === 'UNKNOWN' &&
+      verdict.severe.length === 0 &&
+      !verdict.initializationRisk &&
+      !verdict.presentationNotices?.some((n) =>
+        ['ITEM_USE', 'ITEM_GOAL', 'ITEM_RIBBON'].includes(n.ruleId)
+      )
+    ) {
+      h.initialization = true
+      return decide(c, h, true)
+    }
     if (verdict.kind !== 'confirm') throw Error('INVALID')
     const model = presentation(verdict, action, state, p)
     if (!model) throw Error('PRESENTATION')
@@ -422,6 +447,7 @@ async function watch(c) {
   }
 }
 function accountChanged(c) {
+  c.initializing = false
   cancel(c, 'ACCOUNT_CHANGED')
   c.fleet.observe()
   c.unresolved = false
@@ -454,6 +480,7 @@ function onEvent(kind, event) {
       if (matched) reconcileCopies(c, d.path)
       c.lastResponse = now()
       const confirmed = matched && (d.path === PORT || Object.hasOwn(targets, d.path))
+      if (matched && d.path === PORT) c.initializing = false
       if (confirmed) c.unresolved = false
       // Complete the exact exchange tracked by the bridge, including unfamiliar
       // path shapes. Only diagnostics need endpoint redaction.
@@ -461,6 +488,7 @@ function onEvent(kind, event) {
         path: d.path,
         at: c.lastResponse,
         confirmed,
+        initializing: c.initializing,
         port: matched && d.path === PORT,
         inventory: matched && d.path === GEAR,
         deckReady: d.path === '/kcsapi/api_get_member/ship_deck' && c.fleet.deckReady(),
@@ -661,6 +689,11 @@ async function reconcile(s) {
       ...found,
       view,
       run: randomUUID(),
+      initializing:
+        !s.attached &&
+        !s.lost &&
+        !!s.activationAccount &&
+        s.activationAccount === account(store.getState()),
       fleet: createFleet(
         store,
         (path) => {
@@ -684,6 +717,7 @@ async function reconcile(s) {
       lastResponse: -1,
     })
     attempt = c
+    s.attached = true
     c.started = true
     c.registration = ownershipCommand(c, 'start')
     const result = await c.registration
@@ -771,7 +805,13 @@ function off() {
 }
 async function start() {
   if (!canStart()) return
-  const s = (current = { listeners: [], viewListeners: [], tries: 0, verified: false })
+  const s = (current = {
+    listeners: [],
+    viewListeners: [],
+    tries: 0,
+    verified: false,
+    activationAccount: account(store.getState()),
+  })
   show('On · Checking poi')
   try {
     if (!available()) throw Error()
@@ -819,7 +859,10 @@ async function start() {
           if (c.hold?.waiting) {
             if (c.fleet.dismantleSelection(c.hold.action) !== c.hold.waiting)
               cancel(c, 'STATE_CHANGED')
-          } else if (c.hold && c.fleet.assess(c.hold.action, readPolicy()).stamp !== c.hold.stamp)
+          } else if (
+            c.hold &&
+            c.fleet.assess(c.hold.action, readPolicy(), c.initializing).stamp !== c.hold.stamp
+          )
             cancel(c, 'STATE_CHANGED')
           refresh(s)
         }

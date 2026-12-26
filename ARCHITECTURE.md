@@ -32,6 +32,10 @@ The service runs independently of the panel. An unavailable client, ambiguous fr
 
 The functions in `bridge/` are serialized into the game frame with `Function.prototype.toString()`. Keep them self-contained. Compiler helpers and renderer imports are unavailable there. The leveling mask is a separate visual and input overlay. No game or poi source files need editing.
 
+## Initialization during gameplay
+
+On the first authenticated attachment, a request whose only unresolved evidence is the missing initialization baseline may proceed unchanged with a localized Poi status-bar warning, rather than a confirmation or cancellation. Positive risk observations still use the normal confirmation; current Redux rows can expose risks without granting a clearance or changing saved selections. A tracked refresh must finish within the existing handoff deadline before a held action is assessed. A matched port response ends this initialization allowance. Account changes, context loss and network resets also end it; ordinary faults after initialization do not reopen it. Malformed or conflicting requests and unfinished exchanges retain the normal safeguards.
+
 ## State and updates
 
 Poi owns the game data. The plugin exports a reducer and selects its display state through poi's extension selector. Only scalar status fields cross that boundary. The verifier keeps account validation, request details, timers and cancellation handles in the service. Existing configuration records remain the source of saved preferences. React owns drafts, focus, filters and expansion. Each editor memoizes its inventory projection against the current account and inventory inputs.
@@ -41,6 +45,16 @@ The service keeps one listener each for game requests and responses. The request
 ## Future host support
 
 A supported poi interface could replace the bridge if it identifies the action and context before transmission, holds the request through the full visible countdown, then either releases the unchanged original exactly once or cancels it. It must coexist with other plugins and retire pending work on teardown or context change. Compare action coverage, privacy, cancellation, failure handling and recovery against the current implementation before proposing a migration. Post-send events and reloads cannot provide that guarantee.
+
+## Optional expedition estimates
+
+RV's expedition supply and requirement checks remain independent. The optional Great Success warning reads a companion's estimate for the actual intercepted fleet and mission, never its currently selected UI mission or draft fleet. RV does not implement a second Great Success calculator. Automatic selection prefers EZ Exped; the player can explicitly choose a provider. EZ Exped 1.9.2 supplies its configured target (valid integer 1–100); Fleet Advisor 1.2.3 uses RV's editable 95% default. No blending, automatic substitution when the preferred enabled provider is incompatible, or fallback target for an invalid EZ Exped setting.
+
+These are private, version-qualified, same-renderer interfaces, not a documented poi or companion API. The reader requires an enabled, compatible, non-rollback host entry whose lifecycle exports match the already-loaded entry, with the evaluator reachable from that entry's current module graph. EZ Exped also requires its matching initialized reducer state and a valid current target; its instance evidence depends on poi's lifecycle, cache and reducer cleanup because EZ exposes no separate instance-status interface. Fleet Advisor must expose the same live instance and a verified idle status through its read-only update-gate inspection. RV never acquires that gate. It checks identity before and after evaluation and when confirming a held request. A missing, replaced, busy, unverified or inconsistent provider is unavailable. The reader never loads or starts another plugin, changes its settings, contacts an external/local service, scrapes UI, or makes new game requests.
+
+RV requires matched account/port/slot/morale evidence and invalidates a held request if the provider, target, evidence or assessment changes. A matched resupply retains only unchanged morale observations; an expedition dispatch retires the dispatched roster's observations and preserves unaffected observations only after corroborating the reply and committed fleet. If Poi commits a departure in a subsequent member-deck response, RV keeps remaining observations unavailable until that single paired update matches. The pending evidence is bounded to 30 seconds; unpaired, contradictory or superseding exchanges retire it. Provider forecasts are estimates, and cannot suppress independent RV objections. Support expeditions bypass the companion reader; supply warnings remain independent. Fleet Advisor effective-stat missions remain unqualified and are reported unavailable; RV does not trigger the provider's lazy stat engine. A provider or host update may invalidate this optional interface without disabling RV's independent checks. Native lifecycle behavior is not certified by the offline adapter tests.
+
+A future supported, versioned read-only interface should expose the provider's result for an explicit current account, deck and mission, the assessment's freshness and applicable target, and structured unknown/eligibility states. Replace the private cache adapters only when that contract is available and independently verified.
 
 ## Development
 

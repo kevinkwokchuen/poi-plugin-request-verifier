@@ -1,4 +1,20 @@
-# Changelog
+# Changelog / 更新日志
+
+## 1.2.0-beta.1
+
+**English**
+
+- Optional expedition requirements and Great Success checks (EZ Exped / Fleet Advisor), plus additional sortie damage, morale and equipment checks.
+- Status-bar notices if data is insufficient after installation or updates during gameplay; known risks still trigger warnings.
+- Up to five ordinary drop nodes; historical event drops and rewards retained.
+- Bilingual README. Existing settings retained; new optional checks default off.
+
+**简体中文**
+
+- 新增可选的远征条件、远征大成功（支持 EZ Exped / Fleet Advisor）及额外出击检查（中破、小破、疲劳及装备）。
+- 游戏中安装或更新插件后，资料不足时通过状态栏提示，已确认的风险仍会弹出警告。
+- 常规掉落最多列出五个推荐节点，保留历史活动掉落及奖励。
+- README 改为双语；保留原有设置，新增可选检查默认关闭。
 
 ## 1.1.1
 

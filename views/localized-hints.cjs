@@ -46,12 +46,12 @@ function guide(raw) {
   // Split only at a recognized route boundary, never within a name or a node.
   return value
     .split(
-      /( \/ |; )(?=(?:Starter ship|Construction|Large Ship Construction|Map drop|Limited drop|Past event drop|Initial equipment|Ship equipment|From remodeling|Akashi’s Arsenal|Shop purchase|Previously obtainable|Temporary event item|Quest reward|Limited quest reward|Seasonal quest reward|Past quest reward|Ranking reward|Event reward|Past event reward|Development)\b)/
+      /( \/ |; )(?=(?:Starter ship|Construction|Large Ship Construction|Map drop|Past event drop|Initial equipment|Ship equipment|From remodeling|Akashi’s Arsenal|Shop purchase|Previously obtainable|Temporary event item|Quest reward|Limited quest reward|Seasonal quest reward|Past quest reward|Ranking reward|Event reward|Past event reward|Development)\b)/
     )
     .map((part) => {
       if (part.startsWith('Initial equipment from '))
         return t('Initial equipment from {ship}', { ship: part.slice(23) })
-      const m = /^(Map drop|Limited drop|Past event drop): (.+)$/.exec(part)
+      const m = /^(Map drop|Past event drop): (.+)$/.exec(part)
       if (!m) return reward(part)
       const [, source, text] = m
       return t('{source} — {details}', { source: t(source), details: event(text) })
@@ -81,6 +81,7 @@ function helper(value) {
 }
 function detailText({ label: source, text }) {
   if (!text) return text
+  if (text === 'Drop locations not ranked') return t(text)
   if (source === 'Past event drop') return event(text)
   if (source === 'Quest reward') return quest(text)
   if (source === 'Akashi improvement') {

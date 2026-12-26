@@ -2,7 +2,9 @@
 // Old names are read-only compatibility aliases. Never delete saved settings.
 const namespace = 'plugin.poi-plugin-request-verifier.'
 const previous = 'plugin.rv-axios06.'
-const policyKey = namespace + 'playerPolicyV10'
+const previousActivePolicy = namespace + 'playerPolicyV10'
+const previousV11Policy = namespace + 'playerPolicyV11'
+const policyKey = namespace + 'playerPolicyV12'
 const enabledKey = namespace + 'enabledV1'
 const hideLockedKey = namespace + 'hideLocked'
 const previousPolicy = (version) => previous + 'playerPolicyV' + version
@@ -28,6 +30,8 @@ function migratePreference(config, key, oldKey) {
 }
 module.exports = Object.freeze({
   policyKey,
+  previousActivePolicy,
+  previousV11Policy,
   enabledKey,
   hideLockedKey,
   previousPolicy,

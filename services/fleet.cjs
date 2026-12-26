@@ -17,11 +17,16 @@ const {
 const extra = require('./runtime-evidence.cjs')
 const policy = require('../settings/player-settings.cjs')
 const monitor = require('./sortie-monitor.cjs')
-const { SHIP3, SHIPDECK } = require('./runtime-delta.cjs')
+const { SHIP3, SHIPDECK, CHARGE } = require('./runtime-delta.cjs')
 const MAPINFO = '/kcsapi/api_get_member/mapinfo'
+const readiness = require('../engine/readiness-evidence.cjs')
+const expeditionProvider = require('./expedition-provider.cjs')
+const { applies: expeditionApplies } = require('../rules/expedition-requirements.cjs')
+const DISPATCH = '/kcsapi/api_req_mission/start'
+const DECK = '/kcsapi/api_get_member/deck'
 const targets = Object.freeze({
   '/kcsapi/api_req_map/start': R.START,
-  '/kcsapi/api_req_mission/start': R.EXP_ACTION,
+  [DISPATCH]: R.EXP_ACTION,
   '/kcsapi/api_req_kousyou/destroyship': R.SHIP_ACTION,
   '/kcsapi/api_req_kousyou/destroyitem2': R.GEAR_ACTION,
   '/kcsapi/api_req_kaisou/powerup': R.MOD_ACTION,
@@ -96,6 +101,8 @@ function createFleet(store, reportUnknown = () => {}, clock = () => performance.
     companion = null,
     version = 0,
     changing = false
+  let readinessPort = null,
+    readinessDispatch = null
   let retreatVisit = null
   let producer = null,
     conflict = false,
@@ -132,8 +139,14 @@ function createFleet(store, reportUnknown = () => {}, clock = () => performance.
   // An already logged-in account can have an equipment index from before On.
   // Its identity must stay stable through the first matched home port.
   let existing = identity ? store.getState().info?.equips : null
+  function discardDispatch() {
+    readinessDispatch = null
+    readinessPort = null
+  }
   function reset() {
     for (const path of reads.keys()) invalidateRead(path)
+    readinessPort = null
+    readinessDispatch = null
     retreatVisit = null
     departure = null
     map = null
@@ -163,6 +176,14 @@ function createFleet(store, reportUnknown = () => {}, clock = () => performance.
       return false
     }
     evidence.observeStock(state)
+    readinessPort = evidence.status().port
+      ? readiness.retain(readinessPort, state, pending === CHARGE)
+      : null
+    if (
+      readinessDispatch &&
+      (!readinessPort || !readiness.observeDispatch(readinessDispatch, state))
+    )
+      discardDispatch()
     return true
   }
   function ingest(kind, d) {
@@ -177,6 +198,12 @@ function createFleet(store, reportUnknown = () => {}, clock = () => performance.
     // a confirmed disposal. It must not consume that exchange's pairing.
     if (readPaths.includes(d.path) || evidence.separateGear(kind, d.path)) {
       if (kind === 'request') {
+        if (
+          d.path === DECK &&
+          readinessDispatch &&
+          !readiness.beginDispatchDeck(readinessDispatch, d)
+        )
+          discardDispatch()
         if (!evidence.request(d)) reset()
         return false
       }
@@ -189,6 +216,11 @@ function createFleet(store, reportUnknown = () => {}, clock = () => performance.
       if (d.path === MAPINFO) events = ok && trusted ? eventMaps(d.body) : []
       if (ok && d.path === '/kcsapi/api_get_member/ship2')
         map = monitor.observeRefreshDamage(map, state, d.body)
+      if (!ok || !evidence.status().port) discardDispatch()
+      if (d.path === DECK && readinessDispatch) {
+        if (readiness.confirmDispatchDeck(readinessDispatch, d)) readinessDispatch = null
+        else discardDispatch()
+      }
       if (!pending && !evidence.status().reading) changing = false
       return ok
     }
@@ -213,6 +245,17 @@ function createFleet(store, reportUnknown = () => {}, clock = () => performance.
         monitor.refreshPair(pending, d.path)
       if (overlap) companion = pending
       else if (pending) reset()
+      // Matched resupply does not change morale. A dispatch retires the sent
+      // roster, but can preserve other fleets after a corroborated reply.
+      // Any new mutation supersedes an unresolved departure. A later deck
+      // response must not be allowed to restore that old evidence.
+      if (readinessDispatch) discardDispatch()
+      if (d.path === DISPATCH) {
+        readinessDispatch = !evidence.status().reading
+          ? readiness.beginDispatch(readinessPort, evidence.read(state).projection, d)
+          : null
+        if (!readinessDispatch) readinessPort = null
+      } else if (d.path !== GEAR && d.path !== CHARGE) readinessPort = null
       pending = d.path
       producer = [PORT, REQUIRE].includes(d.path)
         ? { method: d.method, path: d.path, time: d.time }
@@ -283,6 +326,18 @@ function createFleet(store, reportUnknown = () => {}, clock = () => performance.
       reset()
       return false
     }
+    if ([GEAR, CHARGE, DISPATCH].includes(d.path) && (!ok || !evidence.status().port))
+      readinessPort = null
+    if (d.path === CHARGE && ok && evidence.status().port)
+      readinessPort = readiness.confirmCharge(readinessPort, state)
+    if (d.path === DISPATCH) {
+      const result =
+        ok && readinessPort ? readiness.confirmDispatch(readinessDispatch, d) : 'invalid'
+      if (result === 'invalid') discardDispatch()
+      else if (result === 'confirmed') readinessDispatch = null
+    }
+    if (d.path === PORT && ok)
+      readinessPort = readiness.retain(readiness.capture(d.body?.api_ship, state), state)
     if (d.path === routes[0] || d.path === monitor.NEXT) {
       map = departure && ok ? monitor.arrive(departure, state, d.body, d.path === routes[0]) : null
       // Retain the paired visit independently of later HP calculations.
@@ -394,7 +449,7 @@ function createFleet(store, reportUnknown = () => {}, clock = () => performance.
         : null
     return map && !map.finished && !map.phases && monitor.current(map, stock) ? rule : null
   }
-  function assess(action, p) {
+  function assess(action, p, initializing = false) {
     if (
       !observe() ||
       !identity ||
@@ -420,9 +475,17 @@ function createFleet(store, reportUnknown = () => {}, clock = () => performance.
         action,
         p.SORT01,
         p.skipTaiha22B,
-        p.damageControl
+        p.damageControl,
+        p,
+        initializing
       )
-      const state = { assets: { master: fromStore(stock), port: data.ships ?? [] } }
+      const state = {
+        assets: {
+          master: fromStore(stock),
+          port: data.ships ?? [],
+          fleet: data.decks ? { decks: data.decks } : undefined,
+        },
+      }
       const s = stock.sortie,
         r = stock.battle?.result,
         phase = stock.battle?._status
@@ -474,12 +537,16 @@ function createFleet(store, reportUnknown = () => {}, clock = () => performance.
     }
     let state = evidence.read(stock)
     const settings = copyScope(policy.settings(p), action)
+    const expeditionOptional =
+      action.action === R.EXP_ACTION &&
+      expeditionApplies(action) &&
+      (settings.EXPED_REQUIREMENTS || settings.EXPED_GREAT_SUCCESS)
     if (action.action === R.ITEM_ACTION) {
       settings.ITEM_USE = settings.ITEM_RIBBON =
         action.itemId === 98 ? p.ribbonProtection : action.itemId === 99 && p.sashProtection
       settings.ITEM_GOAL = action.itemId === 68 && settings.sauryEnabled
     }
-    if (action.action === R.EXP_ACTION && settings.EXPED01) {
+    if (action.action === R.EXP_ACTION && (settings.EXPED01 || expeditionOptional)) {
       // Use the same committed fleet, owned ship and master values as Poi's
       // expedition panel. This projection belongs to this request alone.
       const status = evidence.status()
@@ -495,6 +562,7 @@ function createFleet(store, reportUnknown = () => {}, clock = () => performance.
         ...state,
         projection,
         assets: {
+          ...(expeditionOptional ? state.assets : {}),
           master: bound ? fromStore(stock) : null,
           fleet: projection,
           port: asset.projectShipFacts(ships),
@@ -537,7 +605,87 @@ function createFleet(store, reportUnknown = () => {}, clock = () => performance.
           }
       }
     }
-    const verdict = evaluateAction({ action, state, settings })
+    if (
+      (action.action === R.START &&
+        (settings.MORALE || settings.EMPTY_SHIP || settings.EMPTY_SLOTS)) ||
+      expeditionOptional
+    )
+      state.readiness = readiness.selected(
+        action,
+        state,
+        stock,
+        readinessDispatch ? null : readinessPort,
+        settings.MORALE === true
+      )
+    if (expeditionOptional)
+      state.expeditionProvider = expeditionProvider.read(stock, action, state, settings)
+    if (state.expeditionProvider && store.getState() !== stock) throw Error('REFRESH')
+    let verdict = evaluateAction({ action, state, settings })
+    // Before a port observation, Poi's current owned rows can identify positive
+    // per-copy, investment, material and supply risks. Never infer adequate
+    // inventory counts or give a clearance from an unqualified cached roster.
+    if (
+      initializing &&
+      verdict.kind === 'confirm' &&
+      verdict.status === 'UNKNOWN' &&
+      !verdict.severe.length
+    ) {
+      const rows = asset.indexedRows(stock.info?.ships, 2048)
+      const projection = fleet.projectFleetFacts(stock.info?.fleets, rows)
+      const observed = {
+        ...state,
+        initializationObservation: true,
+        projection: state.projection ?? projection,
+        currentSupply: action.action === R.EXP_ACTION && !!projection,
+        assets: {
+          ...state.assets,
+          master: state.assets?.master ?? fromStore(stock),
+          port: state.assets?.port ?? asset.projectShipFacts(rows),
+          gear: state.assets?.gear ?? asset.gearFrom(asset.indexedRows(stock.info?.equips, 8192)),
+          fleet: state.assets?.fleet ?? projection,
+        },
+      }
+      const positiveRules = new Set([
+        'SHIP_COPY',
+        'GEAR_COPY',
+        'SHIP03',
+        'EQ04',
+        'SHIP07',
+        'EXPED01',
+        'SORTIE_SUPPLIES',
+        'SHIP02',
+        'EQ02',
+      ])
+      const scoped = { ...settings }
+      for (const rule of require('../engine/criteria.cjs').registry)
+        if (!positiveRules.has(rule.id)) scoped[rule.id] = false
+      const positive = evaluateAction({ action, state: observed, settings: scoped })
+      // A recognized conditional material remains an intentional warning:
+      // its game mechanics, not the absence of a startup roster, are uncertain.
+      const owned = new Set(observed.assets.port?.map((r) => r.id))
+      const knownMaterials =
+        action.action === R.MOD_ACTION &&
+        owned.has(action.targetId) &&
+        action.ids.every((id) => owned.has(id))
+      const findings =
+        positive.presentationNotices?.filter(
+          (n) => n.status === 'KNOWN_RISK' || (knownMaterials && n.ruleId === 'SHIP07')
+        ) ?? []
+      if (findings.length) {
+        const ids = new Set(findings.map((n) => n.ruleId))
+        verdict = {
+          ...verdict,
+          status: positive.status,
+          initializationRisk: true,
+          severe: positive.severe,
+          presentationNotices: [
+            ...findings,
+            ...(verdict.presentationNotices ?? []).filter((n) => !ids.has(n.ruleId)),
+          ],
+        }
+        state = observed
+      }
+    }
     const stamp = JSON.stringify([
       identity,
       version,
@@ -550,6 +698,8 @@ function createFleet(store, reportUnknown = () => {}, clock = () => performance.
       state.assets.detail,
       state.assets.quest,
       state.assets.items,
+      ...(state.readiness ? [state.readiness] : []),
+      ...(state.expeditionProvider ? [state.expeditionProvider] : []),
       verdict,
     ])
     return { state, verdict, stamp }

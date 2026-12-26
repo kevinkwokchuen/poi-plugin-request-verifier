@@ -12,9 +12,11 @@ function assess(action, state) {
     decks = a?.fleet?.decks,
     group = state?.participation
   const ids = group?.ids ?? [action.deckId]
-  if (state?.commit !== 'MATCH' || !Array.isArray(ships) || !Array.isArray(decks)) {
+  const observed = state?.initializationObservation === true
+  if ((state?.commit !== 'MATCH' && !observed) || !Array.isArray(ships) || !Array.isArray(decks)) {
     uncertain.push('Supply inventory unavailable')
   } else {
+    if (observed && state.commit !== 'MATCH') uncertain.push('Supply inventory unavailable')
     if (group ? !group.qualified : state.flag !== 0) uncertain.push('Unconfirmed participants')
     const byId = new Map(ships.map((s) => [s.id, s]))
     if (!ids.length || byId.size !== ships.length) uncertain.push('Ambiguous ship identities')
@@ -27,7 +29,12 @@ function assess(action, state) {
       }
     for (const deck of ids) {
       const row = decks.find((d) => d.id === deck)
-      if (!row || !row.slots.length || row.slots[0] === -1) {
+      if (
+        !row ||
+        (observed && decks.filter((d) => d.id === deck).length !== 1) ||
+        !row.slots.length ||
+        row.slots[0] === -1
+      ) {
         uncertain.push('Missing deck')
         continue
       }

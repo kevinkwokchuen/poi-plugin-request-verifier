@@ -1,7 +1,16 @@
 'use strict'
 
 // The original config, headers, opaque fields and cancellation handle stay here.
-function requestInterceptor(command, run, origin, targets, arg, decode, installMask) {
+function requestInterceptor(
+  command,
+  run,
+  origin,
+  targets,
+  arg,
+  decode,
+  installMask,
+  initializing = false
+) {
   const key = Symbol.for('poi-plugin-request-verifier')
   if (command !== 'start') {
     const slot = window[key]
@@ -288,9 +297,11 @@ function requestInterceptor(command, run, origin, targets, arg, decode, installM
         target.action === 'GEAR_DISPOSAL' &&
         refresh.length === 1 &&
         refresh[0].path === '/kcsapi/api_get_member/slot_item'
+      const initialRead = initializing === true && refresh.length > 0
       if (!active || !same()) refuse('INTERCEPTOR_UNAVAILABLE')
       if (flight) refuse('PREVIOUS_REQUEST_UNCONFIRMED')
-      if (refresh.length && !inventoryRead && !advanceRead) refuse('REFRESH_PENDING')
+      if (refresh.length && !inventoryRead && !advanceRead && !initialRead)
+        refuse('REFRESH_PENDING')
       if (queue.length >= 6) refuse('EVENT_QUEUE_BUSY')
       if (pending) {
         settle('OVERLAP')
@@ -300,6 +311,7 @@ function requestInterceptor(command, run, origin, targets, arg, decode, installM
       return new Promise((resolve, reject) => {
         const h = (pending = {
           advanceRead: advanceRead ? refresh[0] : null,
+          initialRead,
           fields,
           signature,
           config,
@@ -321,7 +333,8 @@ function requestInterceptor(command, run, origin, targets, arg, decode, installM
           h.signal?.addEventListener?.('abort', h.abort, { once: true })
           h.token?.subscribe?.(h.abort)
           if (h.signal?.aborted || h.token?.reason) h.abort()
-          if (pending === h && !h.advanceRead) emit({ type: 'hold', id: h.id, fields })
+          if (pending === h && !h.advanceRead && !h.initialRead)
+            emit({ type: 'hold', id: h.id, fields })
         } catch {
           h.abort()
         }
@@ -378,13 +391,15 @@ function requestInterceptor(command, run, origin, targets, arg, decode, installM
       })
     }
     if (cmd === 'policyChange') {
-      if (pending?.advanceRead) settle('CHANGED', 'SETTINGS_CHANGED')
+      if (pending?.advanceRead || pending?.initialRead) settle('CHANGED', 'SETTINGS_CHANGED')
       return 'OK'
     }
     if (cmd === 'response') {
+      if (arg.initializing === false) initializing = false
       const index = refresh.findIndex((read) => arg.at >= read.at && arg.path === read.path)
       if (arg.port && index < 0 && refresh.length && arg.at >= refresh[0].at) {
-        if (pending?.advanceRead) settle('ADVANCE_REFRESH_UNVERIFIED')
+        if (pending?.initialRead) settle('CHANGED', 'CONTEXT_RESET')
+        else if (pending?.advanceRead) settle('ADVANCE_REFRESH_UNVERIFIED')
         else if (
           pending &&
           refresh[0].path === '/kcsapi/api_get_member/slot_item' &&
@@ -394,10 +409,23 @@ function requestInterceptor(command, run, origin, targets, arg, decode, installM
         refresh = []
       } else if (index >= 0) {
         const [read] = refresh.splice(index, 1)
-        if (pending && read.path === '/kcsapi/api_get_member/slot_item' && !arg.inventory)
+        if (
+          pending &&
+          !pending.initialRead &&
+          read.path === '/kcsapi/api_get_member/slot_item' &&
+          !arg.inventory
+        )
           settle('CHANGED', 'INVENTORY_REFRESH_UNVERIFIED')
         const h = pending
-        if (h?.advanceRead && !refresh.length) {
+        if (h?.initialRead && !refresh.length) {
+          if (!initializing || arg.initializing !== true || now() >= h.until)
+            settle('CHANGED', 'CONTEXT_RESET')
+          else {
+            h.initialRead = false
+            h.advanceRead = null
+            emit({ type: 'hold', id: h.id, fields: h.fields })
+          }
+        } else if (h?.advanceRead && !refresh.length) {
           const ready = read.paired
             ? arg.pairReady === true
             : h.advanceRead === read &&
@@ -419,6 +447,7 @@ function requestInterceptor(command, run, origin, targets, arg, decode, installM
       return 'OK'
     }
     if (cmd === 'reset') {
+      initializing = false
       clearLeveling()
       if (pending) settle('CHANGED', 'CONTEXT_RESET')
       received()
@@ -426,7 +455,7 @@ function requestInterceptor(command, run, origin, targets, arg, decode, installM
       return 'OK'
     }
     if (!pending || pending.id !== arg?.id) return 'STALE'
-    if (pending.advanceRead) return settle('CHANGED', 'REFRESH_PENDING')
+    if (pending.advanceRead || pending.initialRead) return settle('CHANGED', 'REFRESH_PENDING')
     if (now() >= pending.until) return settle('TIMEOUT')
     if (cmd === 'shown') {
       if (

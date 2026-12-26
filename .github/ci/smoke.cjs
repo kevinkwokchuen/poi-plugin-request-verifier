@@ -272,6 +272,21 @@ const legacyV1Fields = [
 function legacyVersion(version) {
   const value = structuredClone(canonical),
     g = value.global
+  for (const key of ['EXPED_GREAT_SUCCESS', 'expeditionProvider', 'greatSuccessThreshold'])
+    delete g[key]
+  if (version < 11)
+    for (const key of [
+      'EXPED_REQUIREMENTS',
+      'MODERATE_DAMAGE',
+      'MINOR_DAMAGE',
+      'MORALE',
+      'EMPTY_SHIP',
+      'EMPTY_SLOTS',
+      'moderateThreshold',
+      'minorThreshold',
+      'moraleThreshold',
+    ])
+      delete g[key]
   if (version === 1) {
     const flat = Object.fromEntries(legacyV1Fields.map((k) => [k, g[k]]))
     Object.assign(flat, account77)
@@ -298,7 +313,7 @@ function legacyVersion(version) {
   }
   return value
 }
-assert.equal(keys.policyKey, 'plugin.poi-plugin-request-verifier.playerPolicyV10')
+assert.equal(keys.policyKey, 'plugin.poi-plugin-request-verifier.playerPolicyV12')
 for (let version = 1; version <= 10; version++) {
   const old = keys.previousPolicy(version),
     raw = JSON.stringify(legacyVersion(version)),
@@ -329,12 +344,19 @@ for (const combined of [false, true]) {
   for (const separate of [false, true]) {
     const record = structuredClone(canonical)
     Object.assign(record.global, { SHIP01: combined, SHIP01_EXACT: separate })
-    const raw = JSON.stringify(record),
-      expected = structuredClone(record)
+    const expected = structuredClone(record)
     expected.global.SHIP01 = combined && !separate
-    for (const active of [false, true]) {
-      const source = active ? keys.policyKey : keys.previousPolicy(10),
-        f = fixture([[source, raw]])
+    for (const source of [
+      keys.policyKey,
+      keys.previousActivePolicy,
+      keys.previousV11Policy,
+      keys.previousPolicy(10),
+    ]) {
+      const active = source === keys.policyKey
+      const previous = active ? record : legacyVersion(source === keys.previousV11Policy ? 11 : 10)
+      Object.assign(previous.global, { SHIP01: combined, SHIP01_EXACT: separate })
+      const raw = JSON.stringify(previous)
+      const f = fixture([[source, raw]])
       assert.deepEqual(policy.read(f.config, '77'), { ...expected.global, ...account77 })
       assert.equal(
         policy.migrate(f.config),
@@ -349,11 +371,96 @@ for (const combined of [false, true]) {
     }
   }
 }
+const activeV10 = fixture([[keys.previousActivePolicy, JSON.stringify(legacyVersion(10))]])
+assert.equal(policy.migrate(activeV10.config), 'MIGRATED')
+assert.deepEqual(JSON.parse(activeV10.values.get(keys.policyKey)), canonical)
+assert.equal(activeV10.values.get(keys.previousActivePolicy), JSON.stringify(legacyVersion(10)))
+
+const oldV11 = legacyVersion(11)
+oldV11.global.EXPED_REQUIREMENTS = true
+oldV11.global.MODERATE_DAMAGE = true
+oldV11.global.moraleThreshold = 20
+const oldV11Raw = JSON.stringify(oldV11)
+const activeV11 = fixture([
+  [keys.previousV11Policy, oldV11Raw],
+  [keys.previousActivePolicy, JSON.stringify(legacyVersion(10))],
+])
+assert.equal(policy.migrate(activeV11.config), 'MIGRATED')
+assert.deepEqual(JSON.parse(activeV11.values.get(keys.policyKey)), {
+  ...oldV11,
+  global: {
+    ...oldV11.global,
+    EXPED_GREAT_SUCCESS: false,
+    expeditionProvider: 'auto',
+    greatSuccessThreshold: 95,
+  },
+})
+assert.equal(activeV11.values.get(keys.previousV11Policy), oldV11Raw)
+const invalidV11 = fixture([
+  [keys.previousV11Policy, null],
+  [keys.previousActivePolicy, JSON.stringify(legacyVersion(10))],
+])
+assert.equal(policy.migrate(invalidV11.config), 'INVALID')
+assert.equal(policy.read(invalidV11.config, '77'), null)
+assert.equal(invalidV11.writes.length, 0)
+for (const v of [null, 0, 101, 95.5, '95'])
+  assert.equal(policy.validate({ ...policy.defaults(), greatSuccessThreshold: v }), null)
+assert.equal(policy.validate({ ...policy.defaults(), expeditionProvider: 'unknown' }), null)
+const providerReader = load('./services/expedition-provider.cjs')
+const gsRule = load('./rules/expedition-great-success.cjs')
+const gsPolicy = { ...policy.defaults(), EXPED_GREAT_SUCCESS: true }
+const absentProvider = providerReader.read(
+  { plugins: [] },
+  { deckId: 2, missionId: 1 },
+  {},
+  gsPolicy
+)
+assert.ok(absentProvider.reason)
+assert.equal(
+  gsRule.assess({ missionId: 1 }, { expeditionProvider: absentProvider }, gsPolicy).status,
+  'UNKNOWN'
+)
+const estimator = {
+  id: 'fleet-advisor',
+  name: 'Fleet Advisor',
+  target: 95,
+  estimate: 95,
+  normal: true,
+  supplied: true,
+}
+assert.equal(
+  gsRule.assess({ missionId: 1 }, { expeditionProvider: estimator }, gsPolicy).kind,
+  'allow'
+)
+assert.equal(
+  gsRule.assess({ missionId: 1 }, { expeditionProvider: { ...estimator, target: 96 } }, gsPolicy)
+    .kind,
+  'confirm'
+)
+assert.equal(
+  gsRule.assess(
+    { missionId: 1 },
+    { expeditionProvider: { ...estimator, estimate: undefined } },
+    gsPolicy
+  ).status,
+  'UNKNOWN'
+)
+assert.equal(gsRule.assess({ missionId: 33 }, {}, gsPolicy).kind, 'allow')
+
+for (const key of [
+  'EXPED_REQUIREMENTS',
+  'MODERATE_DAMAGE',
+  'MINOR_DAMAGE',
+  'MORALE',
+  'EMPTY_SHIP',
+  'EMPTY_SLOTS',
+])
+  assert.equal(policy.read(activeV10.config, '77')[key], false)
 const fresh = fixture()
 assert.equal(policy.migrate(fresh.config), 'NONE')
 assert.equal(fresh.writes.length, 0)
-const oldKey = keys.previousPolicy(10),
-  oldRaw = JSON.stringify(canonical)
+const oldKey = keys.previousActivePolicy,
+  oldRaw = JSON.stringify(legacyVersion(10))
 for (const malformed of ['broken', '{}']) {
   const f = fixture([
     [oldKey, malformed],
@@ -363,6 +470,13 @@ for (const malformed of ['broken', '{}']) {
   assert.equal(policy.read(f.config, '77'), null)
   assert.equal(f.writes.length, 0)
 }
+const invalidActiveV10 = fixture([
+  [keys.previousActivePolicy, null],
+  [keys.previousPolicy(10), oldRaw],
+])
+assert.equal(policy.migrate(invalidActiveV10.config), 'INVALID')
+assert.equal(policy.read(invalidActiveV10.config, '77'), null)
+assert.equal(invalidActiveV10.writes.length, 0)
 const currentInvalid = fixture([
   [keys.policyKey, 'broken'],
   [oldKey, oldRaw],
@@ -619,7 +733,7 @@ for (const failures of [0, 1, Infinity]) {
   if (failures) assert.equal(call('start'), 'BUSY')
 }
 console.log(
-  'Settings schema V1–V10 migration, account separation, precedence, failure recovery, Boolean preferences and duplicate-interceptor guards passed'
+  'Settings schemas V1–V11 to V12 migration, account separation, precedence, failure recovery, Boolean preferences and duplicate-interceptor guards passed'
 )
 
 {

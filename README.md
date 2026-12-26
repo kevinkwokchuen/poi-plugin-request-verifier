@@ -1,109 +1,72 @@
-# Request Verifier
+# Request Verifier · 防误操作
 
-English · [简体中文](README.zh-CN.md)
+[English guide](README.en.md) · [简体中文指南](README.zh-CN.md)
 
 An extra check before a costly click in KanColle.
 
-Request Verifier is a poi plugin that helps catch mistakes such as advancing with a heavily damaged ship, sending out an undersupplied fleet, dismantling a favorite ship or wasting equipment you meant to keep. It checks supported actions before the request is sent. Choose the warnings that suit your playstyle, then decide whether to cancel or continue when a warning appears.
+玩舰C时多把一道关，避免手滑造成损失。
 
-> [!CAUTION]
+Request Verifier is a poi plugin that checks supported game requests before they are sent. Choose the warnings you need, then decide whether to cancel or continue.
+
+防误操作是一个 poi 插件，会在部分游戏请求发出前进行检查。需要哪些提醒由你设置；出现警告时，由你决定取消还是继续。
+
+> **Caution / 注意**
+>
 > Request Verifier is a third-party plugin that can pause or cancel game requests. This may disrupt normal gameplay. **Please use the plugin at your own risk.**
 >
-> When a warning appears, Request Verifier pauses the request before the game sends it. Choosing **Cancel**, pressing **Esc**, or letting the 30-second timer run out stops that request. The game may behave as if the connection dropped. If the cat error screen appears, reload the game. Your device stays connected to the internet.
+> 防误操作是第三方插件，会暂时拦截或取消部分游戏请求，可能影响游戏的正常进行。**请自行承担使用本插件的风险。**
+>
+> Choosing **Cancel**, pressing **Esc**, or letting the 30-second countdown expire stops the current request. If the game shows the cat error screen, reload the game.
+>
+> 点**取消**、按 **Esc**，或等 30 秒倒计时结束，都会取消当前请求。如果游戏猫了，重新加载游戏即可。
 
-## Install and get started
+## Features / 功能
+
+- **Fleet operations / 舰队行动**
+  - Heavy damage warnings before departure and advancement; fuel and ammunition warnings before sortie and expedition.
+  - 出击、进击前的大破提醒，以及出击和远征前的补给提醒。
+  - Optional expedition requirements, Great Success estimates and additional sortie checks.
+  - 可选的远征条件、大成功及额外出击检查。
+- **Ships and equipment / 舰娘与装备**
+  - Configurable keep lists, last-copy protection, investment and modernization material warnings.
+  - 自定舰娘和装备保留名单、最后一艘或一件提醒，以及舰娘等级、改修装备和特殊素材舰提醒。
+- **Rare equipment and farming / 稀有装备与养殖**
+  - See acquisition notes and reserve ships for selected equipment remodel targets.
+  - 查看装备获取途径，设置需要保留的养殖舰数量和改造目标。
+- **Leveling and consumables / 练级与消耗品**
+  - Formation and retreat restrictions on supported routes, and warnings before using selected consumables.
+  - 在支持的练级点设置阵型和撤退限制，并可为特定消耗品开启使用提醒。
+
+## Install / 安装
+
+**English**
 
 1. Open **Settings → Plugins** in poi.
-2. Enter `poi-plugin-request-verifier` under **Install directly from npm**, select **Install**, and enable the plugin.
-3. Open **Request Verifier** in the main poi window and turn on **Verifier**. It starts off on a fresh installation.
-4. Open the **General** tab to choose your warnings.
+2. Under **Install directly from npm**, enter `poi-plugin-request-verifier`, install and enable it.
+3. Open **Request Verifier** in the main window and turn on **Verifier**. It is off by default on first installation. Select your warnings in **General**.
 
-Settings save automatically, including the verifier's on/off state across restarts. Press Enter or click outside a number field to save its value.
+**简体中文**
 
-**On** means you’ve enabled the verifier. Check the status beside the switch to see whether it’s monitoring requests. If the game changes how it sends requests, actions can go through without a warning, even before the plugin detects a problem. If protection is unavailable, check the game state before deciding what to do next.
+1. 打开 poi 的 **设置 → 扩展程序**。
+2. 在 **直接从 npm 服务器安装** 中输入 `poi-plugin-request-verifier`，安装并启用插件。
+3. 在 poi 主界面找到**防误操作**，打开开关（首次安装默认关闭），在**常规**中设置所需提醒。
 
-If you installed a beta manually, disable it and close poi. Move the old package folder out of `plugins-extra/node_modules` before installing through poi. Your saved Request Verifier settings are retained. You may need to select poi's own plugin preferences again when upgrading from the first beta.
+**On** does not guarantee that requests are being monitored. Check the status beside the switch. If protection is unavailable or data cannot be verified, check the game yourself before continuing.
 
-The interface follows poi's language setting, with English as the fallback.
+开关显示**开启**时，还需查看旁边的状态，确认插件是否正在监控游戏请求。如果防护暂时不可用或数据无法确认，请先自行检查游戏内的实际情况，再决定是否继续。
 
-## Protect your fleet
+After installing or updating during gameplay, a status-bar notice may indicate that data is insufficient to verify an action. The action may proceed without confirmation; return to port to restore protection.
 
-Use the **Fleet Operations** options in General to decide when the plugin should warn you.
+游戏中安装或更新插件后，如状态栏提示资料不足，本次操作可能不经确认直接继续。请返回母港以恢复防护。
 
-- **Heavy Damage (大破)** checks for heavily damaged ships before departure and before advancing.
-- **Sortie Supplies** and **Expedition Supplies** warn if even one ship is short of fuel or ammunition. Sending an undersupplied fleet on an expedition will cause it to fail.
-- **Damage Control** can skip an advance warning for a ship confirmed to still have a Damage Control Team or Repair Goddess equipped. Other heavily damaged ships are checked separately.
-- **Noncombat Endpoints** skips the heavy damage warning only when the plugin confirms the next move ends the sortie at a harbor or resource node. This applies to 1-6 B/D, 2-2 B, 2-4 E, 3-1 B, 3-2 A, 5-6 H and 7-2 J.
+The interface follows poi's language setting.
 
-If HP, damage control or supplies cannot be verified, check your fleet before continuing.
+插件界面随 poi 的语言切换。
 
-## Keep the ships and equipment that matter
+For detailed settings, warning behavior and troubleshooting, see the [English guide](README.en.md).
 
-### Make your own keep lists
+详细设置、警告处理及常见问题请参阅[简体中文指南](README.zh-CN.md)。
 
-Enable **Ships to Keep** or **Equipment to Keep** under General, then open the corresponding **Ships** or **Equipment** tab.
+## License and credits / 许可与鸣谢
 
-| Option | When to use it |
-|---|---|
-| Keep at least | Set a minimum stock. For example, set 2 to be warned if an action would leave just 1 copy. |
-| Keep all copies | Keep every copy of a particular ship form or equipment. For ships, you can also keep all remodel forms together. |
-| Individual copies | Expand an entry and select specific ships or equipment, such as a favorite leveled ship or an upgraded copy of an item. |
-
-Use **Marked to keep** to focus on your keep list, and **Hide locked** to focus on copies that aren't locked in the game. Hidden copies still count toward your total.
-
-Keep rules are separate from in-game locks. Individual selections are saved for each game account; general settings and keep counts are shared.
-
-### Set broader rules
-
-Don't want to mark everything individually? General also includes:
-
-- **All Forms Combined** — warn before losing the last copy of a ship across all remodel forms.
-- **Each Form Separately** — warn before losing the last copy of a particular remodel form.
-- **Ship Level** — warn before dismantling or using a ship at or above your chosen level for modernization.
-- **Keep One of Each** — warn before losing the last copy of any kind of equipment.
-- **Improved Equipment** — warn before scrapping, consuming or converting equipment at ★6 or above.
-
-With **Modernization Materials** enabled, you'll be warned before dismantling Maruyu or coastal defense ships, or using them for modernization. Kamoi and Mizuho trigger this rule only when used for modernization. Each material group can be configured separately. Your other keep rules still apply.
-
-When dismantling or modernizing ships, check whether their equipment will be scrapped too. If equipment disposal is selected but the equipped items cannot be verified, **Uncertain Equipment Loss** can warn on its own. It stays silent if you chose to retain equipment or the slots are known to be empty.
-
-Claiming quest rewards does not trigger ship or equipment warnings.
-
-## Rare equipment and farming
-
-- **Rare Equipment:** Enable **Hard-to-Replace Equipment** in General to show a curated list, including selected event and ranking rewards. Open the tab, select **Edit**, choose what you want to keep and select **Done**. Acquisition notes are provided for reference; some sources may no longer be available.
-- **Equipment Farming:** Reserve ships for equipment you intend to obtain through remodeling. Set how many eligible ships to keep for each item, and choose the remodel targets you want to pursue. Hover over a target to see which earlier forms count. Each ship counts once, even if it could reach several selected targets. You'll get a warning if dismantling or using a ship for modernization would leave you below that minimum. Set the minimum to 0 to turn off the item's farming warning.
-
-## Leveling
-
-Enable **Leveling** in General to configure restrictions for your usual leveling routes.
-
-- On **7-1 and 3-2**, choose a battle node and the formation or formations you want to allow. If none are offered in battle, all available formations remain selectable. Choose **Unrestricted** to clear the selection for that node.
-- **5-2 C and 7-5 A** have separate **Retreat only** settings, both off by default. When enabled and the route is confirmed, advancing is blocked even if every ship is at full HP. Choose Retreat in the game yourself.
-
-Turning off Leveling hides the tab without clearing your settings.
-
-## Consumables
-
-Enable warnings for the Sea-colored Ribbon (海色リボン) and White Tasuki (白たすき) if you'd like to double-check the secretary ship before using either of these items. Their use cannot be undone.
-
-**Saury Reserve (秋刀魚)** is currently disabled because the saury event has ended.
-
-## When a warning appears
-
-- **Cancel** stops the current request. Press Esc or let the 30-second countdown expire to cancel it too.
-- **Proceed Anyway** allows this action only. Check the ships, equipment and quantities first. A change in game data can invalidate your previous choice.
-- **Retreat only** blocks Advance; choose Retreat in the game.
-
-Changing settings cancels any pending request. If the game's cat error screen appears after you cancel, reload the game.
-
-## Troubleshooting
-
-- **Incomplete game data:** Check your fleet or equipment yourself before continuing.
-- **Settings won't save or the verifier won't start:** Try changing one option, confirm it saved, then manually turn Verifier back on. The plugin won't overwrite settings it can't read. If a save cannot be confirmed while the verifier is on, affected requests may be canceled.
-- **The request interceptor cannot connect or the verifier did not shut down cleanly:** Reload poi.
-- **A request is canceled unexpectedly:** Open poi's developer tools and filter the Console for `[Request Verifier]`. Share only the matching diagnostic lines when reporting a bug; they contain reason codes, not game request data.
-
-## Acknowledgements and license
-
-Original Request Verifier code and documentation are licensed under the [MIT License](LICENSE). See [Acknowledgements](ACKNOWLEDGEMENTS.md) and [Third-party notices](NOTICE.md) for source credits.
+[MIT License / MIT 许可证](LICENSE) · [Acknowledgements / 鸣谢](ACKNOWLEDGEMENTS.md) · [Third-party notices / 第三方资料说明](NOTICE.md)
