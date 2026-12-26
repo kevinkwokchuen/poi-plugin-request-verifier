@@ -1,7 +1,16 @@
 'use strict'
 
 // The original config, headers, opaque fields and cancellation handle stay here.
-function requestInterceptor(command, run, origin, targets, arg, decode, installMask) {
+function requestInterceptor(
+  command,
+  run,
+  origin,
+  targets,
+  arg,
+  decode,
+  installMask,
+  initializing = false
+) {
   const key = Symbol.for('poi-plugin-request-verifier')
   if (command !== 'start') {
     const slot = window[key]
@@ -35,6 +44,24 @@ function requestInterceptor(command, run, origin, targets, arg, decode, installM
     eject = manager.eject,
     forEach = manager.forEach
   const now = () => performance.timeOrigin + performance.now()
+  const resultRead = (path) =>
+    path === '/kcsapi/api_req_sortie/battleresult' ||
+    path === '/kcsapi/api_req_combined_battle/battleresult'
+  const shipDeck = '/kcsapi/api_get_member/ship_deck'
+  const advancePath = (path) => resultRead(path) || path === shipDeck
+  const refreshPair = (a, b) =>
+    (resultRead(a) && b === shipDeck) || (a === shipDeck && resultRead(b))
+  const refreshKind = (read) => {
+    if (read?.paired) return 'BATTLE_RESULT_AND_SHIP_DECK'
+    const path = read?.path
+    if (resultRead(path)) return 'BATTLE_RESULT'
+    if (path === '/kcsapi/api_get_member/ship_deck') return 'SHIP_DECK'
+    if (path === '/kcsapi/api_get_member/slot_item') return 'EQUIPMENT_LIST'
+    if (path === '/kcsapi/api_get_member/require_info') return 'REQUIRE_INFO'
+    if (path === '/kcsapi/api_get_member/ship3') return 'SHIP_DETAILS'
+    if (path === '/kcsapi/api_port/port') return 'PORT'
+    return path ? 'OTHER_REFRESH' : 'NONE'
+  }
   const queue = []
   let id,
     registered = false,
@@ -44,7 +71,7 @@ function requestInterceptor(command, run, origin, targets, arg, decode, installM
     active = true,
     flight = null,
     receipt,
-    refresh = null
+    refresh = []
   let clearMask
   function clearLeveling() {
     clearMask?.()
@@ -148,7 +175,7 @@ function requestInterceptor(command, run, origin, targets, arg, decode, installM
       ]),
     }
   }
-  function settle(choice) {
+  function settle(choice, explanation = choice) {
     const h = pending
     if (!h) return 'STALE'
     pending = null
@@ -159,12 +186,12 @@ function requestInterceptor(command, run, origin, targets, arg, decode, installM
       h.signal?.removeEventListener?.('abort', h.abort)
       h.token?.unsubscribe?.(h.abort)
       reason = c.cancelToken?.reason
-      if (reason || c.signal?.aborted) choice = 'CANCELLED'
+      if (reason || c.signal?.aborted) choice = explanation = 'CANCELLED'
       if (
         choice === 'allow' &&
         (!active ||
           !same() ||
-          refresh ||
+          refresh.length ||
           h.path !== route(c)?.path ||
           c.data !== h.data ||
           c.cancelToken !== h.token ||
@@ -172,10 +199,13 @@ function requestInterceptor(command, run, origin, targets, arg, decode, installM
           c.adapter !== h.adapter ||
           inspect(c, h.fields.action).signature !== h.signature ||
           now() >= h.until)
-      )
+      ) {
         choice = 'CHANGED'
+        explanation = 'REQUEST_CHANGED'
+      }
     } catch {
       choice = 'CHANGED'
+      explanation = 'REQUEST_CHANGED'
     }
     if (choice === 'allow') {
       flight = { path: h.path, at: now() }
@@ -187,7 +217,21 @@ function requestInterceptor(command, run, origin, targets, arg, decode, installM
       h.resolve(c)
     } else {
       h.reject(reason || new Cancel('RV request cancelled'))
-      emit({ type: 'ended', id: h.id })
+      const code =
+        choice === 'TIMEOUT'
+          ? h.advanceRead
+            ? 'ADVANCE_REFRESH_TIMEOUT'
+            : h.shown
+            ? 'CONFIRMATION_TIMEOUT'
+            : 'HANDOFF_TIMEOUT'
+          : explanation
+      emit({
+        type: 'ended',
+        id: h.id,
+        action: h.fields.action,
+        reason: code,
+        refresh: refreshKind(refresh[0] ?? h.advanceRead),
+      })
     }
     return choice
   }
@@ -208,11 +252,14 @@ function requestInterceptor(command, run, origin, targets, arg, decode, installM
     if (!target) return config
     if (!target.action) {
       // A changing game context invalidates an outstanding choice.
+      const overlap =
+        refresh.length === 1 && !refresh[0].paired && refreshPair(refresh[0].path, target.path)
       if (
         pending &&
+        !(pending.advanceRead && overlap) &&
         !['/kcsapi/api_get_member/material', '/kcsapi/api_get_member/ndock'].includes(target.path)
       )
-        settle('CHANGED')
+        settle('CHANGED', 'OTHER_REQUEST_STARTED')
       if (
         active &&
         (target.path === '/kcsapi/api_port/port' ||
@@ -224,35 +271,47 @@ function requestInterceptor(command, run, origin, targets, arg, decode, installM
             '/kcsapi/api_get_member/ship_deck',
           ].includes(target.path))
       ) {
-        refresh = { path: target.path, at: now() }
-        emit({ type: 'changing', at: refresh.at })
+        const entry = { path: target.path, at: now(), paired: !!overlap }
+        if (overlap) {
+          refresh[0].paired = true
+          refresh.push(entry)
+        } else refresh = [entry]
+        emit({ type: 'changing', at: entry.at })
       }
       return config
     }
+    let refusal = 'INVALID_REQUEST'
+    const refuse = (reason) => {
+      refusal = reason
+      throw Error()
+    }
     try {
-      // The game can issue Advance before Poi delivers the ship_deck
-      // notification. Keep the original request here until that exact read
-      // has a committed sortie update. No approval exists during this wait.
-      const deckRead =
-        target.action === 'SORTIE_ADVANCE' && refresh?.path === '/kcsapi/api_get_member/ship_deck'
+      // The game can issue Advance before Poi delivers the battle result or
+      // ship_deck notification. Keep only the original request pending until
+      // that exact exchange has a committed current-visit update.
+      const advanceRead =
+        target.action === 'SORTIE_ADVANCE' &&
+        refresh.length > 0 &&
+        refresh.every((read) => advancePath(read.path))
       const inventoryRead =
-        target.action === 'GEAR_DISPOSAL' && refresh?.path === '/kcsapi/api_get_member/slot_item'
-      if (
-        !active ||
-        !same() ||
-        flight ||
-        (refresh && !inventoryRead && !deckRead) ||
-        queue.length >= 6
-      )
-        throw Error()
+        target.action === 'GEAR_DISPOSAL' &&
+        refresh.length === 1 &&
+        refresh[0].path === '/kcsapi/api_get_member/slot_item'
+      const initialRead = initializing === true && refresh.length > 0
+      if (!active || !same()) refuse('INTERCEPTOR_UNAVAILABLE')
+      if (flight) refuse('PREVIOUS_REQUEST_UNCONFIRMED')
+      if (refresh.length && !inventoryRead && !advanceRead && !initialRead)
+        refuse('REFRESH_PENDING')
+      if (queue.length >= 6) refuse('EVENT_QUEUE_BUSY')
       if (pending) {
         settle('OVERLAP')
-        throw Error()
+        refuse('DUPLICATE_REQUEST')
       }
       const { fields, signature } = inspect(config, target.action)
       return new Promise((resolve, reject) => {
         const h = (pending = {
-          deckRead: deckRead ? refresh : null,
+          advanceRead: advanceRead ? refresh[0] : null,
+          initialRead,
           fields,
           signature,
           config,
@@ -274,13 +333,20 @@ function requestInterceptor(command, run, origin, targets, arg, decode, installM
           h.signal?.addEventListener?.('abort', h.abort, { once: true })
           h.token?.subscribe?.(h.abort)
           if (h.signal?.aborted || h.token?.reason) h.abort()
-          if (pending === h && !h.deckRead) emit({ type: 'hold', id: h.id, fields })
+          if (pending === h && !h.advanceRead && !h.initialRead)
+            emit({ type: 'hold', id: h.id, fields })
         } catch {
           h.abort()
         }
       })
     } catch {
-      if (active) emit({ type: same() ? 'refused' : 'stop' })
+      if (active)
+        emit({
+          type: same() ? 'refused' : 'stop',
+          reason: refusal,
+          action: target.action,
+          refresh: refreshKind(refresh[0]),
+        })
       throw config.cancelToken?.reason || new Cancel('RV unavailable or duplicate')
     }
   }
@@ -325,26 +391,48 @@ function requestInterceptor(command, run, origin, targets, arg, decode, installM
       })
     }
     if (cmd === 'policyChange') {
-      if (pending?.deckRead) settle('CHANGED')
+      if (pending?.advanceRead || pending?.initialRead) settle('CHANGED', 'SETTINGS_CHANGED')
       return 'OK'
     }
     if (cmd === 'response') {
-      if (refresh && arg.at >= refresh.at && (arg.path === refresh.path || arg.port)) {
-        if (pending && refresh.path === '/kcsapi/api_get_member/slot_item' && !arg.inventory)
-          settle('CHANGED')
-        const read = refresh
-        refresh = null
+      if (arg.initializing === false) initializing = false
+      const index = refresh.findIndex((read) => arg.at >= read.at && arg.path === read.path)
+      if (arg.port && index < 0 && refresh.length && arg.at >= refresh[0].at) {
+        if (pending?.initialRead) settle('CHANGED', 'CONTEXT_RESET')
+        else if (pending?.advanceRead) settle('ADVANCE_REFRESH_UNVERIFIED')
+        else if (
+          pending &&
+          refresh[0].path === '/kcsapi/api_get_member/slot_item' &&
+          !arg.inventory
+        )
+          settle('CHANGED', 'INVENTORY_REFRESH_UNVERIFIED')
+        refresh = []
+      } else if (index >= 0) {
+        const [read] = refresh.splice(index, 1)
+        if (
+          pending &&
+          !pending.initialRead &&
+          read.path === '/kcsapi/api_get_member/slot_item' &&
+          !arg.inventory
+        )
+          settle('CHANGED', 'INVENTORY_REFRESH_UNVERIFIED')
         const h = pending
-        if (h?.deckRead) {
-          if (
-            h.deckRead !== read ||
-            arg.deckReady !== true ||
-            arg.path !== read.path ||
-            now() >= h.until
-          )
-            settle('CHANGED')
+        if (h?.initialRead && !refresh.length) {
+          if (!initializing || arg.initializing !== true || now() >= h.until)
+            settle('CHANGED', 'CONTEXT_RESET')
           else {
-            h.deckRead = null
+            h.initialRead = false
+            h.advanceRead = null
+            emit({ type: 'hold', id: h.id, fields: h.fields })
+          }
+        } else if (h?.advanceRead && !refresh.length) {
+          const ready = read.paired
+            ? arg.pairReady === true
+            : h.advanceRead === read &&
+              (resultRead(read.path) ? arg.resultReady === true : arg.deckReady === true)
+          if (!ready || now() >= h.until) settle('ADVANCE_REFRESH_UNVERIFIED')
+          else {
+            h.advanceRead = null
             emit({ type: 'hold', id: h.id, fields: h.fields })
           }
         }
@@ -359,14 +447,15 @@ function requestInterceptor(command, run, origin, targets, arg, decode, installM
       return 'OK'
     }
     if (cmd === 'reset') {
+      initializing = false
       clearLeveling()
-      if (pending) settle('CHANGED')
+      if (pending) settle('CHANGED', 'CONTEXT_RESET')
       received()
-      refresh = null
+      refresh = []
       return 'OK'
     }
     if (!pending || pending.id !== arg?.id) return 'STALE'
-    if (pending.deckRead) return settle('CHANGED')
+    if (pending.advanceRead || pending.initialRead) return settle('CHANGED', 'REFRESH_PENDING')
     if (now() >= pending.until) return settle('TIMEOUT')
     if (cmd === 'shown') {
       if (
@@ -375,7 +464,7 @@ function requestInterceptor(command, run, origin, targets, arg, decode, installM
         arg.until > now() + 30000 ||
         arg.until <= now()
       )
-        return settle('CHANGED')
+        return settle('CHANGED', 'INVALID_WARNING_STATE')
       pending.shown = true
       arm(pending, arg.until)
       return 'OK'

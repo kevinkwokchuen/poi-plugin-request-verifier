@@ -1,0 +1,807 @@
+{
+  "1": {
+    "name": "1",
+    "count": 2,
+    "exact": false,
+    "level": 1,
+    "total": null,
+    "roles": "",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "2": {
+    "name": "2",
+    "count": 4,
+    "exact": false,
+    "level": 2,
+    "total": null,
+    "roles": "",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "3": {
+    "name": "3",
+    "count": 3,
+    "exact": false,
+    "level": 3,
+    "total": null,
+    "roles": "",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "4": {
+    "name": "4",
+    "count": 3,
+    "exact": false,
+    "level": 3,
+    "total": null,
+    "roles": "CL1 S2",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "5": {
+    "name": "5",
+    "count": 4,
+    "exact": false,
+    "level": 3,
+    "total": null,
+    "roles": "CL1 S2",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "6": {
+    "name": "6",
+    "count": 4,
+    "exact": false,
+    "level": 4,
+    "total": null,
+    "roles": "",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "7": {
+    "name": "7",
+    "count": 6,
+    "exact": true,
+    "level": 5,
+    "total": null,
+    "roles": "",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "8": {
+    "name": "8",
+    "count": 6,
+    "exact": true,
+    "level": 6,
+    "total": null,
+    "roles": "",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "9": {
+    "name": "9",
+    "count": 4,
+    "exact": false,
+    "level": 3,
+    "total": null,
+    "roles": "CL1 S2",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "10": {
+    "name": "10",
+    "count": 3,
+    "exact": false,
+    "level": 3,
+    "total": null,
+    "roles": "CL2",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "11": {
+    "name": "11",
+    "count": 4,
+    "exact": false,
+    "level": 6,
+    "total": null,
+    "roles": "S2",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "12": {
+    "name": "12",
+    "count": 4,
+    "exact": false,
+    "level": 4,
+    "total": null,
+    "roles": "S2",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "13": {
+    "name": "13",
+    "count": 6,
+    "exact": true,
+    "level": 5,
+    "total": null,
+    "roles": "CL1 DD4",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "14": {
+    "name": "14",
+    "count": 6,
+    "exact": true,
+    "level": 6,
+    "total": null,
+    "roles": "CL1 DD3",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "15": {
+    "name": "15",
+    "count": 6,
+    "exact": true,
+    "level": 8,
+    "total": null,
+    "roles": "CV*2 DD2",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "16": {
+    "name": "16",
+    "count": 6,
+    "exact": true,
+    "level": 10,
+    "total": null,
+    "roles": "CL1 DD2",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "17": {
+    "name": "17",
+    "count": 6,
+    "exact": true,
+    "level": 20,
+    "total": null,
+    "roles": "CL1 DD3",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "18": {
+    "name": "18",
+    "count": 6,
+    "exact": true,
+    "level": 15,
+    "total": null,
+    "roles": "CV*3 DD2",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "19": {
+    "name": "19",
+    "count": 6,
+    "exact": true,
+    "level": 20,
+    "total": null,
+    "roles": "BBV2 DD2",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "20": {
+    "name": "20",
+    "count": 2,
+    "exact": false,
+    "level": 1,
+    "total": null,
+    "roles": "SS*1 CL1",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "21": {
+    "name": "21",
+    "count": 5,
+    "exact": false,
+    "level": 15,
+    "total": 30,
+    "roles": "CL1 DD4",
+    "leader": null,
+    "stats": {},
+    "drums": [
+      3,
+      3
+    ]
+  },
+  "22": {
+    "name": "22",
+    "count": 6,
+    "exact": true,
+    "level": 30,
+    "total": 45,
+    "roles": "CA1 CL1 DD2",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "23": {
+    "name": "23",
+    "count": 6,
+    "exact": true,
+    "level": 50,
+    "total": 200,
+    "roles": "BBV2 DD2",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "24": {
+    "name": "24",
+    "count": 6,
+    "exact": true,
+    "level": 50,
+    "total": 200,
+    "roles": "CL1 S4",
+    "leader": "CL",
+    "stats": {},
+    "drums": null
+  },
+  "25": {
+    "name": "25",
+    "count": 4,
+    "exact": false,
+    "level": 25,
+    "total": null,
+    "roles": "CA2 DD2",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "26": {
+    "name": "26",
+    "count": 4,
+    "exact": false,
+    "level": 30,
+    "total": null,
+    "roles": "CV*1 CL1 DD2",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "27": {
+    "name": "27",
+    "count": 2,
+    "exact": false,
+    "level": 1,
+    "total": null,
+    "roles": "SS*2",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "28": {
+    "name": "28",
+    "count": 3,
+    "exact": false,
+    "level": 30,
+    "total": null,
+    "roles": "SS*3",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "29": {
+    "name": "29",
+    "count": 3,
+    "exact": false,
+    "level": 50,
+    "total": null,
+    "roles": "SS*3",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "30": {
+    "name": "30",
+    "count": 4,
+    "exact": false,
+    "level": 55,
+    "total": null,
+    "roles": "SS*4",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "31": {
+    "name": "31",
+    "count": 4,
+    "exact": false,
+    "level": 60,
+    "total": 200,
+    "roles": "SS*4",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "32": {
+    "name": "32",
+    "count": 3,
+    "exact": false,
+    "level": 5,
+    "total": null,
+    "roles": "CT1 DD2",
+    "leader": "CT",
+    "stats": {},
+    "drums": null
+  },
+  "33": {
+    "name": "33",
+    "count": 2,
+    "exact": false,
+    "level": null,
+    "total": null,
+    "roles": "DD2",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "34": {
+    "name": "34",
+    "count": 2,
+    "exact": false,
+    "level": null,
+    "total": null,
+    "roles": "DD2",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "35": {
+    "name": "35",
+    "count": 6,
+    "exact": true,
+    "level": 40,
+    "total": null,
+    "roles": "CV*2 CA1 DD1",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "36": {
+    "name": "36",
+    "count": 6,
+    "exact": true,
+    "level": 30,
+    "total": null,
+    "roles": "AV2 CL1 DD1",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "37": {
+    "name": "37",
+    "count": 6,
+    "exact": true,
+    "level": 50,
+    "total": 200,
+    "roles": "CL1 DD5",
+    "leader": null,
+    "stats": {},
+    "drums": [
+      3,
+      4
+    ]
+  },
+  "38": {
+    "name": "38",
+    "count": 6,
+    "exact": true,
+    "level": 65,
+    "total": 240,
+    "roles": "DD5",
+    "leader": null,
+    "stats": {},
+    "drums": [
+      4,
+      8
+    ]
+  },
+  "39": {
+    "name": "39",
+    "count": 5,
+    "exact": false,
+    "level": 3,
+    "total": 180,
+    "roles": "AS1 SS*4",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "40": {
+    "name": "40",
+    "count": 6,
+    "exact": true,
+    "level": 25,
+    "total": 150,
+    "roles": "CL1 AV2 DD2",
+    "leader": "CL",
+    "stats": {},
+    "drums": null
+  },
+  "41": {
+    "name": "41",
+    "count": 3,
+    "exact": false,
+    "level": 30,
+    "total": 100,
+    "roles": "S3",
+    "leader": null,
+    "stats": {
+      "FP": 60,
+      "AA": 80,
+      "ASW": 210
+    },
+    "drums": null
+  },
+  "42": {
+    "name": "42",
+    "count": 4,
+    "exact": false,
+    "level": 45,
+    "total": 200,
+    "roles": "CL1 DD2",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "43": {
+    "name": "43",
+    "count": 6,
+    "exact": true,
+    "level": 55,
+    "total": 300,
+    "roles": "",
+    "leader": "CVL",
+    "stats": {
+      "FP": 500,
+      "AA": 280,
+      "ASW": 280,
+      "LOS": 170
+    },
+    "drums": null
+  },
+  "44": {
+    "name": "44",
+    "count": 6,
+    "exact": true,
+    "level": 35,
+    "total": 210,
+    "roles": "CV*2 AV1 CL1 S2",
+    "leader": null,
+    "stats": {
+      "AA": 200,
+      "ASW": 200,
+      "LOS": 150
+    },
+    "drums": [
+      3,
+      6
+    ]
+  },
+  "45": {
+    "name": "45",
+    "count": 5,
+    "exact": false,
+    "level": 50,
+    "total": 240,
+    "roles": "CVL1 S4",
+    "leader": "CVL",
+    "stats": {
+      "AA": 240,
+      "ASW": 300,
+      "LOS": 180
+    },
+    "drums": null
+  },
+  "46": {
+    "name": "46",
+    "count": 5,
+    "exact": false,
+    "level": 60,
+    "total": 300,
+    "roles": "CA2 CL1 DD2",
+    "leader": null,
+    "stats": {
+      "FP": 350,
+      "AA": 250,
+      "ASW": 220,
+      "LOS": 190
+    },
+    "drums": null
+  },
+  "100": {
+    "name": "A1",
+    "count": 4,
+    "exact": false,
+    "level": 5,
+    "total": 10,
+    "roles": "S3",
+    "leader": null,
+    "stats": {},
+    "drums": null
+  },
+  "101": {
+    "name": "A2",
+    "count": 4,
+    "exact": false,
+    "level": 20,
+    "total": null,
+    "roles": "S4",
+    "leader": null,
+    "stats": {
+      "FP": 50,
+      "AA": 70,
+      "ASW": 180
+    },
+    "drums": null
+  },
+  "102": {
+    "name": "A3",
+    "count": 5,
+    "exact": false,
+    "level": 35,
+    "total": 185,
+    "roles": "CL1 S3",
+    "leader": null,
+    "stats": {
+      "ASW": 280,
+      "LOS": 60
+    },
+    "drums": null
+  },
+  "103": {
+    "name": "A4",
+    "count": 5,
+    "exact": false,
+    "level": 40,
+    "total": 200,
+    "roles": "CL1 DD2",
+    "leader": null,
+    "stats": {
+      "FP": 300,
+      "AA": 200,
+      "ASW": 200,
+      "LOS": 120
+    },
+    "drums": null
+  },
+  "104": {
+    "name": "A5",
+    "count": 5,
+    "exact": false,
+    "level": 45,
+    "total": 230,
+    "roles": "CL1 DD3",
+    "leader": null,
+    "stats": {
+      "FP": 280,
+      "AA": 220,
+      "ASW": 240,
+      "LOS": 150
+    },
+    "drums": null
+  },
+  "105": {
+    "name": "A6",
+    "count": 6,
+    "exact": true,
+    "level": 55,
+    "total": 290,
+    "roles": "CL1 DD3",
+    "leader": null,
+    "stats": {
+      "FP": 330,
+      "AA": 300,
+      "ASW": 270,
+      "LOS": 180
+    },
+    "drums": null
+  },
+  "110": {
+    "name": "B1",
+    "count": 6,
+    "exact": true,
+    "level": 40,
+    "total": 150,
+    "roles": "AV1 CL1 S2",
+    "leader": null,
+    "stats": {
+      "AA": 200,
+      "ASW": 200,
+      "LOS": 140
+    },
+    "drums": null
+  },
+  "111": {
+    "name": "B2",
+    "count": 6,
+    "exact": true,
+    "level": 45,
+    "total": 220,
+    "roles": "CA1 CL1 DD3",
+    "leader": null,
+    "stats": {
+      "FP": 360,
+      "AA": 160,
+      "ASW": 160,
+      "LOS": 140
+    },
+    "drums": null
+  },
+  "112": {
+    "name": "B3",
+    "count": 6,
+    "exact": true,
+    "level": 50,
+    "total": 250,
+    "roles": "AV1 CL1 S4",
+    "leader": null,
+    "stats": {
+      "FP": 400,
+      "AA": 220,
+      "ASW": 220,
+      "LOS": 190
+    },
+    "drums": null
+  },
+  "113": {
+    "name": "B4",
+    "count": 6,
+    "exact": true,
+    "level": 55,
+    "total": 300,
+    "roles": "CA2 CL1 DD2 SS*1",
+    "leader": null,
+    "stats": {
+      "FP": 500,
+      "AA": 280,
+      "ASW": 280,
+      "LOS": 170
+    },
+    "drums": null
+  },
+  "114": {
+    "name": "B5",
+    "count": 6,
+    "exact": true,
+    "level": 60,
+    "total": 330,
+    "roles": "AV1 CL1 DD2",
+    "leader": null,
+    "stats": {
+      "FP": 510,
+      "AA": 400,
+      "ASW": 285,
+      "LOS": 385
+    },
+    "drums": null
+  },
+  "115": {
+    "name": "B6",
+    "count": 6,
+    "exact": true,
+    "level": 75,
+    "total": 400,
+    "roles": "CL1 DD5",
+    "leader": "CL",
+    "stats": {
+      "FP": 410,
+      "AA": 390,
+      "ASW": 410,
+      "LOS": 340
+    },
+    "drums": null
+  },
+  "131": {
+    "name": "D1",
+    "count": 5,
+    "exact": false,
+    "level": 50,
+    "total": 200,
+    "roles": "AV1 DD3",
+    "leader": "AV",
+    "stats": {
+      "AA": 240,
+      "ASW": 240,
+      "LOS": 300
+    },
+    "drums": null
+  },
+  "132": {
+    "name": "D2",
+    "count": 5,
+    "exact": false,
+    "level": 55,
+    "total": 270,
+    "roles": "AS1 SS*3",
+    "leader": "AS",
+    "stats": {
+      "FP": 60,
+      "AA": 80,
+      "ASW": 50
+    },
+    "drums": null,
+    "disputedLOS": 70
+  },
+  "133": {
+    "name": "D3",
+    "count": 5,
+    "exact": false,
+    "level": 65,
+    "total": 350,
+    "roles": "AS1 SS*3",
+    "leader": "AS",
+    "stats": {
+      "FP": 115,
+      "AA": 90,
+      "ASW": 70,
+      "LOS": 95
+    },
+    "drums": null
+  },
+  "141": {
+    "name": "E1",
+    "count": 6,
+    "exact": true,
+    "level": 55,
+    "total": 290,
+    "roles": "CA1 CL1 DD3",
+    "leader": "CA",
+    "stats": {
+      "FP": 450,
+      "AA": 350,
+      "ASW": 330,
+      "LOS": 250
+    },
+    "drums": null
+  },
+  "142": {
+    "name": "E2",
+    "count": 5,
+    "exact": false,
+    "level": 70,
+    "total": 320,
+    "roles": "DD5",
+    "leader": null,
+    "stats": {
+      "FP": 280,
+      "AA": 240,
+      "ASW": 200,
+      "LOS": 160
+    },
+    "drums": [
+      3,
+      4
+    ]
+  }
+}

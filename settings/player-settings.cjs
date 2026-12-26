@@ -5,7 +5,12 @@ const ship = require('../engine/ship-acquisition.cjs'),
 const acquisition = require('../engine/equipment-acquisition.cjs')
 const { createHash } = require('node:crypto')
 const { freshFormations } = require('../rules/leveling.cjs')
-const { policyKey: key, previousPolicy } = require('./settings-keys.cjs')
+const {
+  policyKey: key,
+  previousActivePolicy,
+  previousV11Policy,
+  previousPolicy,
+} = require('./settings-keys.cjs')
 const [legacyKey, previousKey, v3Key, v4Key, v5Key, v6Key, v7Key, v8Key, v9Key, v10Key] =
   Array.from({ length: 10 }, (_, i) => previousPolicy(i + 1))
 // Only a plugin update can enable the seasonal reserve. The clock,
@@ -33,7 +38,7 @@ const levelingDefaults = () => ({
   retreat75: false,
   formations: freshFormations(),
 })
-const defaults = () => ({
+const defaultsV10 = () => ({
   ...legacyDefaults(),
   leveling: levelingDefaults(),
   SORT01: true,
@@ -108,9 +113,9 @@ function copies(x) {
     new Set(x.map((r) => r.id)).size === x.length
   )
 }
-function validate(x) {
+function validateV10(x) {
   if (
-    !exact(x, Object.keys(defaults())) ||
+    !exact(x, Object.keys(defaultsV10())) ||
     !toggles.every((k) => typeof x[k] === 'boolean') ||
     !int(x.shipLevelThreshold, 1, 999) ||
     !int(x.sauryFloor, 0, 4096) ||
@@ -167,7 +172,11 @@ function validate(x) {
   )
     return null
   const raw = JSON.stringify(x)
-  return raw.length <= 120000 ? JSON.parse(raw) : null
+  if (raw.length > 120000) return null
+  const normalized = JSON.parse(raw)
+  // Per-form protection includes the last copy of the whole family.
+  if (normalized.SHIP01_EXACT) normalized.SHIP01 = false
+  return normalized
 }
 // Store one global settings record and only the per-account copy lists.
 // A single serialized write keeps both parts of a panel edit together.
@@ -179,9 +188,9 @@ function accountKey(member) {
     .update('rv-copies:' + member)
     .digest('hex')
 }
-function stored(config, repair = false) {
+function storedV10(config, repair = false) {
   // Import only exact previous shapes. Preserve all earlier records for rollback.
-  const active = config.get(key, undefined)
+  const active = config.get(previousActivePolicy, undefined)
   if (active !== undefined && (typeof active !== 'string' || !active)) return null
   const latest = active === undefined ? config.get(v10Key, null) : active
   const v9 = latest ?? config.get(v9Key, null)
@@ -192,7 +201,7 @@ function stored(config, repair = false) {
   const v4 = current === null && v5 === null ? config.get(v4Key, null) : null
   const v3 = current === null && v5 === null && v4 === null ? config.get(v3Key, null) : null
   const raw = current ?? v5 ?? v4 ?? v3 ?? config.get(previousKey, null)
-  const v6Keys = Object.keys(defaults()).filter((k) => k !== 'leveling')
+  const v6Keys = Object.keys(defaultsV10()).filter((k) => k !== 'leveling')
   const v5Keys = v6Keys.filter((k) => k !== 'damageControl')
   const v4Keys = v5Keys.filter((k) => k !== 'skipTaiha22B')
   const v3Keys = v4Keys.filter((k) => k !== 'gearKeepAll')
@@ -201,7 +210,7 @@ function stored(config, repair = false) {
     // Schema V1 never recorded a copy owner. Preserve the old record,
     // carry its global preferences forward, and never guess an owner.
     const prior = config.get(legacyKey, null)
-    if (prior === null) return { global: defaults(), accounts: {} }
+    if (prior === null) return { global: defaultsV10(), accounts: {} }
     if (typeof prior !== 'string' || prior.length > 120000) return null
     let p
     try {
@@ -212,14 +221,15 @@ function stored(config, repair = false) {
     const old = Object.keys(legacyDefaults()),
       preCopy = old.filter((k) => !['shipCopies', 'gearCopies'].includes(k))
     if (exact(p, old) || exact(p, preCopy))
-      p = { ...defaults(), ...p, sauryEnabled: p.sauryFloor > 0 }
+      p = { ...defaultsV10(), ...p, sauryEnabled: p.sauryFloor > 0 }
     if (exact(p, v2Keys)) p.SORTIE_SUPPLIES = true
     if (exact(p, v3Keys)) p.gearKeepAll = []
     if (exact(p, v4Keys)) p.skipTaiha22B = true
     if (exact(p, v5Keys)) p.damageControl = true
     if (exact(p, v6Keys)) p.leveling = levelingDefaults()
-    if (!validate(p)) return null
-    return { global: { ...p, ...empty() }, accounts: {} }
+    const normalized = validateV10(p)
+    if (!normalized) return null
+    return { global: { ...normalized, ...empty() }, accounts: {} }
   }
   if (typeof raw !== 'string' || raw.length > 4000000) return null
   let data
@@ -282,26 +292,146 @@ function stored(config, repair = false) {
   }
   // Recovery is only for editing. Never arm from a repaired draft or
   // replace an unreadable account map. Keep valid global choices intact.
-  if (!validate(data.global)) {
+  let normalized = validateV10(data.global)
+  if (!normalized) {
     if (!repair || !obj(data.global)) return null
     const g = data.global,
-      base = defaults()
+      base = defaultsV10()
     for (const k of toggles) if (typeof g[k] !== 'boolean') g[k] = base[k]
     if (!int(g.shipLevelThreshold, 1, 999)) g.shipLevelThreshold = base.shipLevelThreshold
     if (!int(g.sauryFloor, 0, 4096)) g.sauryFloor = base.sauryFloor
     if (!g.sauryFloor) g.sauryEnabled = false
-    if (!validate(g)) return null
+    normalized = validateV10(g)
+    if (!normalized) return null
     data.recovering = true
   }
-  if (data.global.shipCopies.length || data.global.gearCopies.length) return null
+  if (normalized.shipCopies.length || normalized.gearCopies.length) return null
+  data.global = normalized
+  return data
+}
+const newDefaults = () => ({
+  EXPED_REQUIREMENTS: false,
+  MODERATE_DAMAGE: false,
+  MINOR_DAMAGE: false,
+  MORALE: false,
+  EMPTY_SHIP: false,
+  EMPTY_SLOTS: false,
+  moderateThreshold: 1,
+  minorThreshold: 1,
+  moraleThreshold: 30,
+})
+const defaultsV11 = () => ({ ...defaultsV10(), ...newDefaults() })
+const providerDefaults = () => ({
+  EXPED_GREAT_SUCCESS: false,
+  expeditionProvider: 'auto',
+  greatSuccessThreshold: 95,
+})
+const defaults = () => ({ ...defaultsV11(), ...providerDefaults() })
+function validateV11(x) {
+  if (!exact(x, Object.keys(defaultsV11()))) return null
+  const fields = newDefaults()
+  if (
+    Object.keys(fields).some((k) => typeof fields[k] === 'boolean' && typeof x[k] !== 'boolean') ||
+    !int(x.moderateThreshold, 1, 12) ||
+    !int(x.minorThreshold, 1, 12) ||
+    ![20, 30].includes(x.moraleThreshold)
+  )
+    return null
+  const prior = Object.fromEntries(Object.keys(defaultsV10()).map((k) => [k, x[k]]))
+  const normalized = validateV10(prior)
+  if (!normalized) return null
+  return { ...JSON.parse(JSON.stringify(x)), ...normalized }
+}
+function validate(x) {
+  if (
+    !exact(x, Object.keys(defaults())) ||
+    typeof x.EXPED_GREAT_SUCCESS !== 'boolean' ||
+    !['auto', 'ezexped', 'fleet-advisor'].includes(x.expeditionProvider) ||
+    !int(x.greatSuccessThreshold, 1, 100)
+  )
+    return null
+  const normalized = validateV11(
+    Object.fromEntries(Object.keys(defaultsV11()).map((k) => [k, x[k]]))
+  )
+  if (!normalized) return null
+  return { ...JSON.parse(JSON.stringify(x)), ...normalized }
+}
+function stored(config, repair = false, legacy = false) {
+  const current = config.get(legacy ? previousV11Policy : key, undefined)
+  if (current === undefined) {
+    if (!legacy) {
+      const old = stored(config, repair, true)
+      return old ? { ...old, global: { ...old.global, ...providerDefaults() } } : null
+    }
+    const prior = storedV10(config, repair)
+    return prior ? { ...prior, global: { ...prior.global, ...newDefaults() } } : null
+  }
+  const check = legacy ? validateV11 : validate
+  if (typeof current !== 'string' || current.length > 4000000) return null
+  let data
+  try {
+    data = JSON.parse(current)
+  } catch {
+    return null
+  }
+  if (!exact(data, ['global', 'accounts']) || !obj(data.accounts)) return null
+  let normalized = check(data.global)
+  if (!normalized) {
+    if (!repair || !obj(data.global)) return null
+    const g = data.global,
+      base = legacy ? defaultsV11() : defaults()
+    for (const k of Object.keys(base))
+      if (typeof base[k] === 'boolean' && typeof g[k] !== 'boolean') g[k] = base[k]
+    for (const [k, min, max] of [
+      ['shipLevelThreshold', 1, 999],
+      ['sauryFloor', 0, 4096],
+      ['moderateThreshold', 1, 12],
+      ['minorThreshold', 1, 12],
+    ])
+      if (!int(g[k], min, max)) g[k] = base[k]
+    if (![20, 30].includes(g.moraleThreshold)) g.moraleThreshold = base.moraleThreshold
+    if (!g.sauryFloor) g.sauryEnabled = false
+    if (!legacy) {
+      if (!['auto', 'ezexped', 'fleet-advisor'].includes(g.expeditionProvider))
+        g.expeditionProvider = base.expeditionProvider
+      if (!int(g.greatSuccessThreshold, 1, 100))
+        g.greatSuccessThreshold = base.greatSuccessThreshold
+    }
+    normalized = check(g)
+    if (!normalized) return null
+    data.recovering = true
+  }
+  if (normalized.shipCopies.length || normalized.gearCopies.length) return null
+  data.global = normalized
+  for (const [id, v] of Object.entries(data.accounts)) {
+    if (
+      !/^[a-f0-9]{64}$/.test(id) ||
+      !exact(v, ['shipCopies', 'gearCopies']) ||
+      !copies(v.shipCopies) ||
+      !copies(v.gearCopies)
+    )
+      return null
+  }
   return data
 }
 // Copy only a valid complete record, preserving all original account and global values.
 // On failure, the original remains readable and the next load can retry.
 function migrate(config) {
   try {
-    if (config.get(key, undefined) !== undefined) return 'CURRENT'
+    const active = config.get(key, undefined)
+    if (active !== undefined) {
+      const data = stored(config)
+      if (!data || !data.global.SHIP01_EXACT || JSON.parse(active).global.SHIP01 !== true)
+        return 'CURRENT'
+      const raw = JSON.stringify(data)
+      if (raw.length > 4000000) return 'UNCONFIRMED'
+      if (config.get(key, undefined) !== active) return 'CURRENT'
+      config.set(key, raw)
+      return config.get(key, null) === raw ? 'MIGRATED' : 'UNCONFIRMED'
+    }
     if (
+      config.get(previousV11Policy, undefined) === undefined &&
+      config.get(previousActivePolicy, undefined) === undefined &&
       !Array.from({ length: 10 }, (_, i) => previousPolicy(i + 1)).some(
         (k) => config.get(k, null) !== null
       )
@@ -341,7 +471,7 @@ async function writeVerified(
     const data = stored(config, true)
     if (!data) return 'WRITE_FAILED'
     const { accounts } = data
-    // A recovery draft can contain empty defaults for the current account.
+    // A recovery draft can contain empty defaultsV10 for the current account.
     // Preserve every account on this write. Normal edits resume after recovery.
     if (id && !data.recovering) {
       if (p.shipCopies.length || p.gearCopies.length)
@@ -400,7 +530,11 @@ function stamp(config, member) {
 module.exports = Object.freeze({
   key,
   defaults,
-  toggles,
+  toggles: [
+    ...toggles,
+    ...Object.keys(newDefaults()).filter((k) => typeof newDefaults()[k] === 'boolean'),
+    'EXPED_GREAT_SUCCESS',
+  ],
   validate,
   migrate,
   read,

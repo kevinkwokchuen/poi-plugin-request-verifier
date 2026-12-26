@@ -211,7 +211,12 @@ function createOverlay(doc, win) {
       content.append(table, node('p', 'rv-risk', model.messages[0]))
       if (model.uncertainty)
         content.append(node('p', 'rv-risk', t('RV couldn’t verify supplies for some ships.')))
-      // Expedition rows and uncertainty notices above already present the verified concern; raw diagnostics stay in the trace.
+      // Keep the supply concern first, then every independent expedition concern.
+      if (model.messages.length > 1) {
+        const evidence = node('div', 'rv-evidence')
+        for (const message of model.messages.slice(1)) evidence.append(node('p', null, message))
+        content.append(evidence)
+      }
     } else {
       const evidence = node('div', 'rv-evidence')
       if (model?.selection) {

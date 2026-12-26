@@ -19,6 +19,14 @@ const no = (label, summary) =>
   result('allow', 'NO_OBJECTION', label + ': ' + summary + ' No objection to this rule alone.')
 const validLock = (n) => n === 0 || n === 1
 const validStar = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 10
+// Read visible positive instance references even from a malformed row. These
+// can invalidate a conflicting attachment, never establish a confirmed loss.
+function attachmentReferences(s) {
+  return [
+    ...(Array.isArray(s?.slots) ? s.slots.filter(positive) : []),
+    ...(positive(s?.ex) ? [s.ex] : []),
+  ]
+}
 function attachments(s) {
   if (
     !s ||
@@ -30,7 +38,7 @@ function attachments(s) {
     (s.ex !== -1 && s.ex !== 0 && !positive(s.ex))
   )
     return null
-  const ids = [...s.slots.filter(positive), ...(positive(s.ex) ? [s.ex] : [])]
+  const ids = attachmentReferences(s)
   return new Set(ids).size === ids.length ? ids : null
 }
 const shipInvestment = Object.freeze({
@@ -189,4 +197,9 @@ const gearInvestment = Object.freeze({
     )
   },
 })
-module.exports = Object.freeze({ shipInvestment, gearInvestment, attachments })
+module.exports = Object.freeze({
+  shipInvestment,
+  gearInvestment,
+  attachments,
+  attachmentReferences,
+})

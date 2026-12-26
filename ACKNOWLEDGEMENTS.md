@@ -27,7 +27,7 @@ Request Verifier is an independent poi plugin. We thank the KanColle community, 
 - [KanColle English Wiki](https://en.kancollewiki.net/) — acquisition and drop references, equipment information and English game terminology.
 - [Zekamashi](https://zekamashi.net/) — development recipe examples and mechanics research.
 - [KanLog](https://kanlog.info/) and [KCNav](https://tsunkit.net/nav/) — drop and route observations.
-- [Poi Statistics](https://db.kcwiki.cn/) — supplementary acquisition research.
+- [Poi Statistics](https://db.kcwiki.cn/) — acquisition research and observed drop rates used to select suggested drop locations.
 - KanColle and its rights holders — the underlying game names, identifiers and content displayed via poi.
 
 Thanks to everyone who maintains and corrects these resources.

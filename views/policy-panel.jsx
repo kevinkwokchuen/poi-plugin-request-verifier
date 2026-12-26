@@ -30,6 +30,7 @@ function readHideLocked() {
   }
 }
 const { useSelector } = require('react-redux')
+const expeditionProvider = require('../services/expedition-provider.cjs')
 const { inventorySelector } = require('../state/inventory.cjs')
 // Local Poi artwork first. Only a visible ship may fall back to a remodel portrait
 // on Poi's current game server. Equipment icons and cards remain local.
@@ -335,6 +336,16 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
   }, [])
   const selectInventory = React.useMemo(inventorySelector, [])
   const data = useSelector(selectInventory)
+  const providerId = useSelector(
+    (stock) => expeditionProvider.preference(stock, draft.expeditionProvider).id
+  )
+  const providerTarget = useSelector((stock) =>
+    expeditionProvider.threshold(
+      stock,
+      expeditionProvider.preference(stock, draft.expeditionProvider).id,
+      draft.greatSuccessThreshold
+    )
+  )
   const versions = React.useMemo(() => {
     const map = new Map()
     for (const ship of Object.values(data.shipgraph ?? {})) {
@@ -744,19 +755,7 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
                 ? t('{source} — {details}', { source: d.heading, details: '' })
                 : d.heading}
             </strong>
-            {d.label === 'Map drop' && d.text?.split(', ').length > 8 ? (
-              <details className="map-node-details">
-                <summary>
-                  {d.text
-                    .split(', ')
-                    .map((x) => x.split('-').slice(0, 2).join('-'))
-                    .join(', ')}
-                </summary>
-                <span className="map-node-list">{d.text}</span>
-              </details>
-            ) : (
-              d.text
-            )}
+            {d.text}
             {(d.groups ?? []).map(L.group).map((g, j) => (
               <React.Fragment key={j}>
                 {j ? ' / ' : ''}
@@ -960,7 +959,7 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
           'skipTaiha22B',
           t('Noncombat Endpoints'),
           t(
-            'Skip the heavy damage warning if RV confirms the next move ends the sortie at a harbor or resource node. Applies only at 1-6 B/D, 2-2 B, 2-4 E, 3-1 B, 3-2 A, 5-6 H and 7-2 J.'
+            'Skip heavy, moderate and minor damage warnings if RV confirms the next move ends the sortie at a harbor or resource node. Applies only at 1-6 B/D, 2-2 B, 2-4 E, 3-1 B, 3-2 A, 5-6 H and 7-2 J.'
           )
         ),
         pref(
@@ -980,7 +979,109 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
           t('Expedition Supplies'),
           t('Warn before an expedition if any ship needs fuel or ammunition.')
         ),
+        pref(
+          'EXPED_REQUIREMENTS',
+          t('Expedition Requirements'),
+          t('Check fleet composition, levels and known expedition requirements.')
+        ),
+        option(
+          t('Expedition Great Success'),
+          t(
+            'Warn if the companion estimate is below the selected Great Success target or cannot be verified.'
+          ),
+          draft.EXPED_GREAT_SUCCESS,
+          (v) => set('EXPED_GREAT_SUCCESS', v),
+          providerId === 'ezexped' ? (
+            <small>
+              {providerTarget === null
+                ? t('EZ Exped target unavailable')
+                : t('EZ Exped target: {required}%', { required: providerTarget })}
+            </small>
+          ) : (
+            number(
+              t('Target (%)'),
+              draft.greatSuccessThreshold,
+              (v) => set('greatSuccessThreshold', v),
+              100,
+              1,
+              !draft.EXPED_GREAT_SUCCESS
+            )
+          )
+        ),
+        <div className="option-row" key="expedition-provider">
+          <div className="option-copy">
+            <strong>{t('Expedition Result Provider')}</strong>
+            <small>
+              {t('Optional. RV keeps its independent checks even without a companion plugin.')}
+            </small>
+          </div>
+          <label>
+            <select
+              aria-label={t('Expedition Result Provider')}
+              value={draft.expeditionProvider}
+              disabled={locked}
+              onChange={(e) => set('expeditionProvider', e.target.value)}
+            >
+              <option value="auto">{t('Automatic (EZ Exped first)')}</option>
+              <option value="ezexped">EZ Exped</option>
+              <option value="fleet-advisor">Fleet Advisor</option>
+            </select>
+          </label>
+        </div>,
         levelOption('enabled', t('Leveling'), t('Enable formation and advance restrictions.'))
+      )}
+      {group(
+        t('Additional Sortie Checks'),
+        option(
+          t('Moderate Damage'),
+          t('Warn before advancing when the chosen number of ships are moderately damaged.'),
+          draft.MODERATE_DAMAGE,
+          (v) => set('MODERATE_DAMAGE', v),
+          number(
+            t('Ships'),
+            draft.moderateThreshold,
+            (v) => set('moderateThreshold', v),
+            12,
+            1,
+            !draft.MODERATE_DAMAGE
+          )
+        ),
+        option(
+          t('Minor Damage'),
+          t('Warn before advancing when the chosen number of ships are lightly damaged.'),
+          draft.MINOR_DAMAGE,
+          (v) => set('MINOR_DAMAGE', v),
+          number(
+            t('Ships'),
+            draft.minorThreshold,
+            (v) => set('minorThreshold', v),
+            12,
+            1,
+            !draft.MINOR_DAMAGE
+          )
+        ),
+        option(
+          t('Morale'),
+          t('Warn before departure based on observed fatigue.'),
+          draft.MORALE,
+          (v) => set('MORALE', v),
+          settingBox(
+            t('Include orange fatigue'),
+            draft.moraleThreshold === 30,
+            (v) => set('moraleThreshold', v ? 30 : 20),
+            !draft.MORALE
+          )
+        ),
+        pref(
+          'EMPTY_SHIP',
+          t('Unequipped Ships'),
+          t('Warn before departure if a ship has no equipment.')
+        ),
+        pref(
+          'EMPTY_SLOTS',
+          t('Empty Equipment Slots'),
+          t('Warn before departure if ordinary equipment slots are empty.')
+        )
       )}
       {group(
         t('Consumable Items'),
@@ -1018,13 +1119,13 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
           t('All Forms Combined'),
           t('Count all forms of a ship together. Warn before you lose the last one.'),
           draft.SHIP01,
-          (v) => set('SHIP01', v)
+          (v) => update((p) => ({ ...p, SHIP01: v, SHIP01_EXACT: v ? false : p.SHIP01_EXACT }))
         ),
         option(
           t('Each Form Separately'),
           t('Count each form separately. Warn before you lose the last ship of any form.'),
           draft.SHIP01_EXACT,
-          (v) => set('SHIP01_EXACT', v)
+          (v) => update((p) => ({ ...p, SHIP01_EXACT: v, SHIP01: v ? false : p.SHIP01 }))
         ),
         pref(
           'shipProtection',

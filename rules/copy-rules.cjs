@@ -1,7 +1,7 @@
 'use strict'
 // Explicit selected owned-copy protection. The service checks the account and exact master before evaluation.
 const R = require('../bridge/request-interpreter.cjs'),
-  { attachments } = require('./disposal-rules.cjs'),
+  { attachments, attachmentReferences } = require('./disposal-rules.cjs'),
   { qualifiedModern } = require('../engine/equipment-acquisition.cjs'),
   { lookup } = require('../engine/master-data.cjs'),
   { family } = require('../engine/ship-acquisition.cjs'),
@@ -106,22 +106,27 @@ const gear = Object.freeze({
       }
       const linked = new Set(),
         targets = new Set(a.ids),
-        seen = new Set()
+        seen = new Set(),
+        ambiguous = new Set()
+      const observed = s.initializationObservation === true
       for (const row of ships.values()) {
         const ids = attachments(row)
         if (!ids || ids.some((id) => seen.has(id) || !inv.has(id))) {
           unknown.push('Attachment coverage unresolved for selected copies')
-          return finish()
+          if (!observed) return finish()
         }
-        for (const id of ids) {
+        for (const id of ids ?? attachmentReferences(row)) {
+          if (seen.has(id) || !inv.has(id)) ambiguous.add(id)
           seen.add(id)
-          if (targets.has(row.id)) linked.add(id)
+          // A malformed row contributes conflict evidence only.
+          if (ids && targets.has(row.id)) linked.add(id)
         }
       }
       if ([...targets].some((id) => !ships.has(id))) {
         unknown.push('Selected material ship identity unavailable')
-        return finish()
+        if (!observed) return finish()
       }
+      for (const id of ambiguous) linked.delete(id)
       direct(
         'gear',
         selected,

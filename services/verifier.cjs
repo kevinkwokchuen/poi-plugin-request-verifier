@@ -11,6 +11,8 @@ const { contextOk, uniqueView, selectView, findFrame } = require('./host-check.c
 const requestInterceptor = require('../bridge/request-interceptor.cjs')
 const installMask = require('../bridge/leveling-mask.cjs')
 const cancelMessage = 'Request canceled. The cat error screen is expected. Please reload the game.'
+const initializationWarning =
+  'Insufficient data to verify this action. Please return to port to restore protection.'
 const protectionLost =
   'Request Verifier is on, but protection is unavailable. Game actions may go through without a warning.'
 const { createFleet, targets, PORT, account } = require('./fleet.cjs')
@@ -20,6 +22,66 @@ const { decodeFields } = require('../bridge/request-interpreter.cjs')
 const { GEAR, readPaths } = require('./runtime-state.cjs')
 const now = () => performance.timeOrigin + performance.now()
 const { selectDisplay, publish } = require('../state/display.cjs')
+// Local developer-console diagnostics: bounded codes only. Never print a
+// request, URL, exception, player/account information or game response.
+const diagnosticReasons = new Set([
+  'CONTEXT_CHANGED',
+  'CONTEXT_RESET',
+  'REQUEST_CHANGED',
+  'OTHER_REQUEST_STARTED',
+  'GAME_EVENT_CHANGED',
+  'STATE_CHANGED',
+  'SETTINGS_CHANGED',
+  'ACCOUNT_CHANGED',
+  'INVENTORY_REFRESH_UNVERIFIED',
+  'INVALID_WARNING_STATE',
+  'USER_CANCEL',
+  'LEVELING_RETREAT',
+  'CONTEXT',
+  'REFRESH',
+  'IDENTITY',
+  'INVALID',
+  'PRESENTATION',
+  'ASSESSMENT_ERROR',
+  'INTERCEPTOR_UNAVAILABLE',
+  'PREVIOUS_REQUEST_UNCONFIRMED',
+  'REFRESH_PENDING',
+  'EVENT_QUEUE_BUSY',
+  'DUPLICATE_REQUEST',
+  'INVALID_REQUEST',
+  'ADVANCE_REFRESH_TIMEOUT',
+  'ADVANCE_REFRESH_UNVERIFIED',
+  'INITIALIZATION_DATA_UNAVAILABLE',
+  'CONFIRMATION_TIMEOUT',
+  'HANDOFF_TIMEOUT',
+  'CHANGED',
+  'CANCELLED',
+  'OVERLAP',
+  'STOPPED',
+  'CONNECTION_FAULT',
+  'PREVIOUS_RESULT_MISSING',
+])
+const diagnosticRefreshes = new Set([
+  'BATTLE_RESULT',
+  'BATTLE_RESULT_AND_SHIP_DECK',
+  'SHIP_DECK',
+  'EQUIPMENT_LIST',
+  'REQUIRE_INFO',
+  'SHIP_DETAILS',
+  'PORT',
+  'OTHER_REFRESH',
+  'NAVIGATION_READ',
+  'NONE',
+])
+function diagnose(reason, action, refresh) {
+  try {
+    const code = diagnosticReasons.has(reason) ? reason : 'ASSESSMENT_ERROR'
+    const target = Object.values(targets).includes(action) ? action : 'UNKNOWN'
+    const value = typeof refresh === 'function' ? refresh() : refresh
+    const read = diagnosticRefreshes.has(value) ? value : 'NONE'
+    console.warn(`[Request Verifier] reason=${code} action=${target} refresh=${read}`)
+  } catch {} // Diagnostics must never affect gameplay or protection.
+}
 let stopLanguage,
   publishing = false
 const {
@@ -121,7 +183,8 @@ function call(c, cmd, arg = null) {
   const args = [cmd, c.run, c.origin, cmd === 'start' ? targets : null, arg].map((x) =>
     JSON.stringify(x)
   )
-  if (cmd === 'start') args.push(decodeFields.toString(), installMask.toString())
+  if (cmd === 'start')
+    args.push(decodeFields.toString(), installMask.toString(), JSON.stringify(c.initializing))
   return c.frame.executeJavaScript(
     '(' + requestInterceptor.toString() + ')(' + args.join(',') + ')'
   )
@@ -167,6 +230,7 @@ function announceRecovery() {
 }
 function fault(c) {
   if (!live(c)) return
+  diagnose('CONNECTION_FAULT', c.hold?.action?.action)
   const s = current
   reportLoss(s)
   disconnect(s, protectionLost)
@@ -215,16 +279,18 @@ function send(c, cmd, arg) {
     fault(c)
   }
 }
-function cancel(c) {
+function cancel(c, reason = 'CONTEXT_CHANGED') {
   if (!c?.hold) return
   const { id } = c.hold
+  diagnose(reason, c.hold.action?.action)
   closePrompt(c)
   send(c, 'cancel', { id })
   refresh(current)
 }
 function interrupt(c) {
+  c.initializing = false
   if (current) current.generation = (current.generation || 0) + 1
-  cancel(c)
+  cancel(c, 'CONTEXT_RESET')
   c.fleet.reset()
   c.unresolved = false
   send(c, 'reset')
@@ -233,17 +299,22 @@ function interrupt(c) {
 function decide(c, h, allow) {
   if (!live(c) || c.hold !== h) return
   try {
+    if (!allow) return cancel(c, 'USER_CANCEL')
     if (
-      !allow ||
       now() >= h.until ||
       !valid(c) ||
       saving ||
       invalid ||
       policy.stamp(config, c.fleet.account()) !== h.policy ||
-      c.fleet.assess(h.action, readPolicy()).stamp !== h.stamp
+      c.fleet.assess(h.action, readPolicy(), c.initializing).stamp !== h.stamp ||
+      (h.initialization && !c.initializing)
     )
       return cancel(c)
     c.fleet.retire(h.action)
+    if (h.initialization) {
+      diagnose('INITIALIZATION_DATA_UNAVAILABLE', h.action.action)
+      warn(initializationWarning)
+    }
     closePrompt(c)
     send(c, 'allow', { id: h.id })
     refresh(current)
@@ -265,14 +336,30 @@ function hold(c, { id, fields: action }) {
         return refresh(current)
       }
     }
-    const { state, verdict, stamp } = c.fleet.assess(action, p)
+    const { state, verdict, stamp } = c.fleet.assess(action, p, c.initializing)
     if (verdict.kind === 'retreat') {
+      diagnose('LEVELING_RETREAT', action.action)
       c.retiredLevel = { id, node: verdict.node }
       send(c, 'cancel', { id })
       return
     }
     const h = (c.hold = { state, action, id, stamp, policy: JSON.stringify(p), until: Infinity })
     if (verdict.kind === 'allow') return decide(c, h, true)
+    // Only missing evidence in the first authenticated attachment qualifies.
+    // Positive findings, invalid requests and operational faults retain their existing handling.
+    if (
+      c.initializing &&
+      verdict.kind === 'confirm' &&
+      verdict.status === 'UNKNOWN' &&
+      verdict.severe.length === 0 &&
+      !verdict.initializationRisk &&
+      !verdict.presentationNotices?.some((n) =>
+        ['ITEM_USE', 'ITEM_GOAL', 'ITEM_RIBBON'].includes(n.ruleId)
+      )
+    ) {
+      h.initialization = true
+      return decide(c, h, true)
+    }
     if (verdict.kind !== 'confirm') throw Error('INVALID')
     const model = presentation(verdict, action, state, p)
     if (!model) throw Error('PRESENTATION')
@@ -282,10 +369,20 @@ function hold(c, { id, fields: action }) {
     if (!Number.isFinite(h.until)) throw Error('PRESENTATION')
     send(c, 'shown', { id, until: h.until })
     c.timer = setTimeout(() => {
-      if (c.hold === h) cancel(c)
+      if (c.hold === h) cancel(c, 'CONFIRMATION_TIMEOUT')
     }, Math.max(0, h.until - now()))
     refresh(current)
   } catch (error) {
+    const reason = ['CONTEXT', 'REFRESH', 'IDENTITY', 'INVALID', 'PRESENTATION'].includes(
+      error?.message
+    )
+      ? error.message
+      : 'ASSESSMENT_ERROR'
+    diagnose(
+      reason,
+      action?.action,
+      reason === 'REFRESH' ? () => c.fleet.diagnosticRefresh() : undefined
+    )
     if (c.hold?.id === id) closePrompt(c)
     send(c, 'cancel', { id })
     if (error.message === 'REFRESH')
@@ -304,6 +401,7 @@ async function watch(c) {
           hold(c, event)
           break
         case 'ended':
+          if (event.reason !== 'cancel') diagnose(event.reason, event.action, event.refresh)
           if (event.id === c.hold?.id) closePrompt(c)
           refresh(current)
           if (c.retiredLevel?.id === event.id) {
@@ -317,6 +415,7 @@ async function watch(c) {
           } else warn(cancelMessage)
           break
         case 'unresolved':
+          diagnose('PREVIOUS_RESULT_MISSING')
           c.unresolved = true
           refresh(current)
           warn(
@@ -324,6 +423,7 @@ async function watch(c) {
           )
           break
         case 'refused':
+          diagnose(event.reason, event.action, event.refresh)
           warn(cancelMessage)
           break
         case 'changing':
@@ -335,6 +435,7 @@ async function watch(c) {
           warn(cancelMessage)
           break
         case 'stop':
+          diagnose(event.reason, event.action, event.refresh)
           c.ejected = event.removed === true
           return fault(c)
         default:
@@ -346,7 +447,8 @@ async function watch(c) {
   }
 }
 function accountChanged(c) {
-  cancel(c)
+  c.initializing = false
+  cancel(c, 'ACCOUNT_CHANGED')
   c.fleet.observe()
   c.unresolved = false
   current.generation = (current.generation || 0) + 1
@@ -372,29 +474,42 @@ function onEvent(kind, event) {
       c.hold &&
       (!delayed || kind !== 'response' || (d.path !== GEAR && !readPaths.includes(d.path)))
     )
-      cancel(c)
+      cancel(c, 'GAME_EVENT_CHANGED')
     const matched = c.fleet.ingest(kind, d)
     if (kind === 'response') {
       if (matched) reconcileCopies(c, d.path)
       c.lastResponse = now()
       const confirmed = matched && (d.path === PORT || Object.hasOwn(targets, d.path))
+      if (matched && d.path === PORT) c.initializing = false
       if (confirmed) c.unresolved = false
-      if (/^\/kcsapi\/[a-z0-9_]+\/[a-zA-Z0-9_]+$/.test(d.path) && d.path.length <= 100)
-        send(c, 'response', {
-          path: d.path,
-          at: c.lastResponse,
-          confirmed,
-          port: matched && d.path === PORT,
-          inventory: matched && d.path === GEAR,
-          deckReady: d.path === '/kcsapi/api_get_member/ship_deck' && c.fleet.deckReady(),
-        })
+      // Complete the exact exchange tracked by the bridge, including unfamiliar
+      // path shapes. Only diagnostics need endpoint redaction.
+      send(c, 'response', {
+        path: d.path,
+        at: c.lastResponse,
+        confirmed,
+        initializing: c.initializing,
+        port: matched && d.path === PORT,
+        inventory: matched && d.path === GEAR,
+        deckReady: d.path === '/kcsapi/api_get_member/ship_deck' && c.fleet.deckReady(),
+        pairReady:
+          (d.path === '/kcsapi/api_get_member/ship_deck' ||
+            d.path === '/kcsapi/api_req_sortie/battleresult' ||
+            d.path === '/kcsapi/api_req_combined_battle/battleresult') &&
+          c.fleet.pairReady(),
+        resultReady:
+          matched &&
+          (d.path === '/kcsapi/api_req_sortie/battleresult' ||
+            d.path === '/kcsapi/api_req_combined_battle/battleresult') &&
+          c.fleet.resultReady(),
+      })
       if (delayed && c.hold === delayed) {
         if (
           !matched ||
           delayed.waiting !== c.fleet.dismantleSelection(delayed.action) ||
           policy.stamp(config, c.fleet.account()) !== delayed.policy
         )
-          return cancel(c)
+          return cancel(c, 'INVENTORY_REFRESH_UNVERIFIED')
         if (!c.fleet.waitingForRead()) {
           c.hold = null
           hold(c, { id: delayed.id, fields: delayed.action })
@@ -574,11 +689,35 @@ async function reconcile(s) {
       ...found,
       view,
       run: randomUUID(),
-      fleet: createFleet(store),
+      initializing:
+        !s.attached &&
+        !s.lost &&
+        !!s.activationAccount &&
+        s.activationAccount === account(store.getState()),
+      fleet: createFleet(
+        store,
+        (path) => {
+          // Record endpoint names only; never print URLs, query strings or payloads.
+          try {
+            const endpoint =
+              path.length <= 85 &&
+              /^\/kcsapi\/api_[a-z]+(?:_[a-z]+)*(?:[0-9]{1,2})?\/[a-z]+(?:_[a-z]+)*(?:[0-9]{1,2})?$/.test(
+                path
+              )
+                ? path
+                : 'UNCLASSIFIED'
+            console.warn(
+              `[Request Verifier] reason=UNRECOGNIZED_ENDPOINT endpoint=${endpoint} action=PASS_THROUGH`
+            )
+          } catch {}
+        },
+        () => performance.now()
+      ),
       overlay: createOverlay(document, window),
       lastResponse: -1,
     })
     attempt = c
+    s.attached = true
     c.started = true
     c.registration = ownershipCommand(c, 'start')
     const result = await c.registration
@@ -666,7 +805,13 @@ function off() {
 }
 async function start() {
   if (!canStart()) return
-  const s = (current = { listeners: [], viewListeners: [], tries: 0, verified: false })
+  const s = (current = {
+    listeners: [],
+    viewListeners: [],
+    tries: 0,
+    verified: false,
+    activationAccount: account(store.getState()),
+  })
   show('On · Checking poi')
   try {
     if (!available()) throw Error()
@@ -712,9 +857,13 @@ async function start() {
             c.fleet.observe()
           }
           if (c.hold?.waiting) {
-            if (c.fleet.dismantleSelection(c.hold.action) !== c.hold.waiting) cancel(c)
-          } else if (c.hold && c.fleet.assess(c.hold.action, readPolicy()).stamp !== c.hold.stamp)
-            cancel(c)
+            if (c.fleet.dismantleSelection(c.hold.action) !== c.hold.waiting)
+              cancel(c, 'STATE_CHANGED')
+          } else if (
+            c.hold &&
+            c.fleet.assess(c.hold.action, readPolicy(), c.initializing).stamp !== c.hold.stamp
+          )
+            cancel(c, 'STATE_CHANGED')
           refresh(s)
         }
       } catch {
@@ -769,14 +918,17 @@ async function savePolicy(draft, member, automatic = false) {
   cleaning = automatic
   saving = !automatic
   if (!automatic) {
-    cancel(current?.conn)
+    cancel(current?.conn, 'SETTINGS_CHANGED')
     if (current?.conn?.ready) send(current.conn, 'policyChange')
     show('Checking saved settings…')
   }
   let result
   try {
     result = await policy.writeVerified(config, draft, member)
-    if (result === 'SAVED' && policy.stamp(config, member) !== JSON.stringify(draft))
+    if (
+      result === 'SAVED' &&
+      policy.stamp(config, member) !== JSON.stringify(policy.validate(draft))
+    )
       result = 'READBACK_FAILED'
     if (!automatic) invalid = result !== 'SAVED'
     else if (result !== 'SAVED') warn('Couldn’t save your keep list.')
