@@ -1,7 +1,7 @@
 'use strict'
 const { positive, equal } = require('./asset-projection.cjs')
 const { ordinaryStart } = require('./projection.cjs')
-const { START } = require('../bridge/request-interpreter.cjs')
+const { START, EXP_ACTION } = require('../bridge/request-interpreter.cjs')
 const int = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max
 function activity(stock) {
   const decks = stock.info?.fleets,
@@ -28,6 +28,9 @@ function capture(rows, stock) {
     if (!positive(r?.api_id) || out.has(r.api_id)) return null
     out.set(r.api_id, {
       master: r.api_ship_id,
+      slots: Array.isArray(r.api_slot) ? [...r.api_slot] : null,
+      slotnum: r.api_slotnum,
+      ex: r.api_slot_ex,
       cond: int(r.api_cond, 0, 100) ? r.api_cond : null,
       fuel: r.api_fuel,
       bull: r.api_bull,
@@ -210,7 +213,7 @@ function confirmDispatchDeck(pending, response) {
     })
   )
 }
-function selected(action, state, stock, port, trackMorale) {
+function selected(action, state, stock, port, trackMorale, checkSlot = null) {
   const projection = state.projection
   if (state.commit !== 'MATCH' || !projection || !Array.isArray(state.assets?.port)) return null
   const start = action.action === START
@@ -276,8 +279,12 @@ function selected(action, state, stock, port, trackMorale) {
       : raw?.api_cond === null
       ? 'null'
       : 'invalid'
-    const gear = state.assets.gear
-    let slots = null,
+    const recovered = action.action === EXP_ACTION && state.expeditionGear === 'RECOVERED'
+    const gear = recovered ? state.expeditionRows : state.assets.gear
+    const portOnly = start && !gear && !state.assets.gearEvidence && checkSlot
+    let slotCheck = portOnly ? 'UNCONFIRMED' : null,
+      occupancy = null,
+      slots = null,
       ex = null,
       drums = null,
       drumBounds = { min: 0, max: 6 }
@@ -297,7 +304,10 @@ function selected(action, state, stock, port, trackMorale) {
       const qualified = (x) =>
         occupied.filter((v) => v === x).length === 1 &&
         portRows.filter((row) => row.slots?.includes(x) || row.ex === x).length === 1 &&
-        state.assets.gearEvidence &&
+        (state.assets.gearEvidence ||
+          recovered ||
+          (action.action === EXP_ACTION &&
+            ['REVALIDATED', 'PORT_MATCHED'].includes(state.expeditionGear))) &&
         Array.isArray(gear) &&
         gear.filter((g) => g.id === x).length === 1
       let min = 0,
@@ -320,8 +330,43 @@ function selected(action, state, stock, port, trackMorale) {
       }
       drumBounds = { min, max }
       if (min === max) drums = min
-      // The normal/expansion slot rules retain their stricter attachment proof.
+      // An observed PORT can establish normal slot occupancy without
+      // establishing item identity. Never promote this to inventory evidence.
       if (!occupied.every(qualified)) {
+        if (
+          start &&
+          !state.assets.gearEvidence &&
+          state.assets.fleetEvidence &&
+          seen?.master === s.master &&
+          raw?.api_id === s.id &&
+          raw.api_ship_id === s.master &&
+          seen.slotnum === s.slotnum &&
+          raw.api_slotnum === s.slotnum &&
+          seen.ex === ex &&
+          raw.api_slot_ex === ex &&
+          equal(seen.slots, s.slots) &&
+          equal(raw.api_slot, s.slots) &&
+          (Array.isArray(gear) || portOnly) &&
+          occupied.every((x) => {
+            const item = stock.info.equips?.[x]
+            if (
+              occupied.filter((v) => v === x).length !== 1 ||
+              portRows.filter((row) => row.slots?.includes(x) || row.ex === x).length !== 1
+            ) {
+              if (portOnly) slotCheck = 'DUPLICATE'
+              return false
+            }
+            if (portOnly) {
+              slotCheck = checkSlot(x, id, item?.api_slotitem_id)
+              return item?.api_id === x && slotCheck === 'PORT_ITEMS'
+            }
+            return (
+              item?.api_id === x &&
+              gear.filter((g) => g.id === x && g.master === item.api_slotitem_id).length === 1
+            )
+          })
+        )
+          occupancy = slots.map((x) => x !== -1)
         slots = null
         ex = null
       }
@@ -336,6 +381,8 @@ function selected(action, state, stock, port, trackMorale) {
       ...(trackMorale ? { currentCond } : {}),
       slots,
       ex,
+      ...(occupancy ? { occupancy } : {}),
+      ...(!slots && slotCheck ? { slotCheck } : {}),
       drums,
       ...(drums === null ? { drumBounds } : {}),
     })

@@ -4,7 +4,8 @@ const namespace = 'plugin.poi-plugin-request-verifier.'
 const previous = 'plugin.rv-axios06.'
 const previousActivePolicy = namespace + 'playerPolicyV10'
 const previousV11Policy = namespace + 'playerPolicyV11'
-const policyKey = namespace + 'playerPolicyV12'
+const previousV12Policy = namespace + 'playerPolicyV12'
+const policyKey = namespace + 'playerPolicyV13'
 const enabledKey = namespace + 'enabledV1'
 const hideLockedKey = namespace + 'hideLocked'
 const previousPolicy = (version) => previous + 'playerPolicyV' + version
@@ -32,6 +33,7 @@ module.exports = Object.freeze({
   policyKey,
   previousActivePolicy,
   previousV11Policy,
+  previousV12Policy,
   enabledKey,
   hideLockedKey,
   previousPolicy,

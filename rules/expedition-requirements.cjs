@@ -67,6 +67,26 @@ function composition(s, r) {
     return alternatives.some((x) => branch(s, x)) ? true : null
   return false
 }
+function providerStatPassed(provider, stat) {
+  return (
+    ['ezexped', 'fleet-advisor'].includes(provider?.id) &&
+    !provider.reason &&
+    provider.normal === true &&
+    provider.statChecks?.[stat] === true
+  )
+}
+function strictLos(a, state) {
+  const r = table[a.missionId]
+  if (!r?.strictLOS) return null
+  const local = state.expeditionLos
+  const required = r.stats.LOS
+  if (Number.isSafeInteger(local?.lower) && local.lower >= 0) {
+    if (local.lower >= required) return { kind: 'pass' }
+    if (local.exact === true) return { kind: 'fail', actual: local.lower, required }
+  }
+  if (providerStatPassed(state.expeditionProvider, 'LOS')) return { kind: 'pass' }
+  return { kind: 'unknown' }
+}
 function assess(a, state) {
   const r = table[a.missionId],
     s = state.readiness,
@@ -142,22 +162,24 @@ function assess(a, state) {
     } else if (minShips < carriers || minDrums < required)
       add('Expedition {mission}: drum requirements unverified.', {}, true)
   }
-  if (Object.keys(r.stats).length) {
-    const requirements = Object.entries(r.stats)
-      .map(([stat, value]) => stat + ' ≥ ' + value)
-      .join(', ')
+  const provider = state.expeditionProvider
+  const los = strictLos(a, state)
+  const unverified = Object.entries(r.stats).filter(([stat]) =>
+    stat === 'LOS' && los ? los.kind === 'unknown' : !providerStatPassed(provider, stat)
+  )
+  if (unverified.length) {
+    const requirements = unverified.map(([stat, value]) => stat + ' ≥ ' + value).join(', ')
     add(
       'Expedition {mission}: effective stat requirements unverified ({requirements}).',
       { requirements },
       true
     )
   }
-  if (r.disputedLOS)
-    add(
-      'Expedition {mission}: LOS requirement {required} is disputed.',
-      { required: r.disputedLOS },
-      true
-    )
+  if (los?.kind === 'fail')
+    add('Expedition {mission}: LOS {actual}/{required}.', {
+      actual: los.actual,
+      required: los.required,
+    })
   if (state.expeditionProvider?.normal === false)
     add(
       'Expedition {mission}: {provider} reports unmet expedition requirements.',
@@ -168,4 +190,4 @@ function assess(a, state) {
     )
   return result('EXPED_REQUIREMENTS', issues)
 }
-module.exports = { id: 'EXPED_REQUIREMENTS', action: EXP_ACTION, assess, applies }
+module.exports = { id: 'EXPED_REQUIREMENTS', action: EXP_ACTION, assess, applies, strictLos }

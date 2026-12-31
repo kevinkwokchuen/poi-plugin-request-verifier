@@ -40,8 +40,8 @@ function uncertain(m) {
     complete: false,
     final: null,
     pathVerified: false,
+    phaseBound: false,
     observedSlots: null,
-    known: new Map(),
     escape: null,
     pairDeck: false,
     earlyDeck: null,
@@ -122,7 +122,7 @@ function roster(stock, targets) {
   }
   return { decks, rows }
 }
-function start(stock, action, assets) {
+function start(stock, action) {
   const portFlag = stock.sortie?.combinedFlag,
     deck = action.deckId
   if (![0, 1, 2, 3].includes(portFlag) || ![1, 2, 3, 4].includes(deck) || (portFlag && deck === 2))
@@ -149,7 +149,10 @@ function start(stock, action, assets) {
     observed: health,
     escaped: [],
     visit: 0,
-    ...dc.inventory(r.rows, stock, assets),
+    // Slot capacity is fixed for this roster throughout the sortie.
+    slotCounts: new Map(
+      r.rows.filter(Boolean).map(({ id }) => [id, stock.info.ships[id].api_slotnum])
+    ),
   }
 }
 function bound(m, stock) {
@@ -201,6 +204,7 @@ function arrive(m, stock, body, first) {
     observedSlots: null,
     choice: null,
     phases: 0,
+    phaseBound: false,
     time: null,
     finished: false,
     complete: transit && carry,
@@ -209,6 +213,7 @@ function arrive(m, stock, body, first) {
     escape: null,
     final: null,
     resultMatched: false,
+    retreatRank: null,
     resultHealth: null,
     verifiedHealth: null,
     refreshDamage: null,
@@ -223,6 +228,7 @@ function arrive(m, stock, body, first) {
     radarPhase: false,
     route: body.api_next === 1 && body.api_select_route == null,
     event: body.api_event_id,
+    eventKind: body.api_event_kind,
   }
 }
 function model(result, m) {
@@ -273,7 +279,7 @@ function conflictingReadHP(m, health) {
   })
   return values.some(hp) ? values : null
 }
-function evidence(m, stock, d) {
+function evidence(m, stock, d, responseOK = false) {
   const { path, body: b } = d,
     s = stock.sortie,
     battle = stock.battle
@@ -384,6 +390,11 @@ function evidence(m, stock, d) {
       observedSlots: null,
       health: health || null,
       phases: m.phases + 1,
+      phaseBound:
+        responseOK &&
+        (b?.api_result == null || b.api_result === 1) &&
+        exact &&
+        (!continuation || m.phaseBound === true),
       night: continuation || opening.test(path) || path === nightToDay,
       enemyCombined: m.enemyCombined || enemyCombined.test(path),
       time: stage?.time,
@@ -468,6 +479,7 @@ function evidence(m, stock, d) {
       ...m,
       finished: true,
       resultMatched: matched || radarResult,
+      retreatRank: matched && (b.api_result == null || b.api_result === 1) ? r.rank : null,
       resultHealth: ok ? m.health : null,
       verifiedHealth: ok ? m.health : m.verifiedHealth,
       complete: !!ok,
@@ -611,6 +623,31 @@ function evidence(m, stock, d) {
   }
   // Keep a bound visit for a fresh ship refresh, but no previous clearance.
   return uncertain(m)
+}
+function battleVisit(m) {
+  return (
+    [4, 5].includes(m.event) || (m.event === 7 && Number.isInteger(m.eventKind) && m.eventKind > 0)
+  )
+}
+function retreatReady(m, stock) {
+  const result = stock.battle?.result
+  return (
+    current(m, stock) &&
+    battleVisit(m) &&
+    m.route === true &&
+    m.finished === true &&
+    m.resultMatched === true &&
+    m.resultVerified === true &&
+    m.phaseBound === true &&
+    m.phases > 0 &&
+    typeof m.retreatRank === 'string' &&
+    result?.valid === true &&
+    result.map === m.area * 10 + m.map &&
+    result.mapCell === m.node &&
+    result.time === m.time &&
+    result.rank === m.retreatRank &&
+    result.combined === (m.targets.length === 2)
+  )
 }
 function consistentPair(m, stock) {
   return (
@@ -817,6 +854,8 @@ module.exports = {
   evidence,
   assess,
   current,
+  battleVisit,
+  retreatReady,
   isResult,
   refreshPair,
   recognized,

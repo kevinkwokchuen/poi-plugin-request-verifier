@@ -1,6 +1,7 @@
 const React = require('react')
 const { t } = require('../locale.cjs')
 const { maps } = require('../rules/leveling.cjs')
+const MapChart = require('./map-chart.cjs')
 module.exports = function levelingSection({
   draft,
   option,
@@ -69,69 +70,8 @@ module.exports = function levelingSection({
       </button>
     )
   }
-  function edge(pair) {
-    const [x, y] = graph.points[pair[0]],
-      [u, v] = graph.points[pair[1]]
-    return (
-      <g key={pair}>
-        <line x1={x} y1={y} x2={u} y2={v} stroke={'#617d92'} strokeWidth={2} />
-        <path
-          d="M -5 -4 L 3 0 L -5 4 Z"
-          fill={'#aec2d2'}
-          transform={
-            'translate(' +
-            (x + u) / 2 +
-            ' ' +
-            (y + v) / 2 +
-            ') rotate(' +
-            (Math.atan2(v - y, u - x) * 180) / Math.PI +
-            ')'
-          }
-        />
-      </g>
-    )
-  }
-  function point([name, [x, y]]) {
-    const style = { left: x / 6 + '%', top: y / 3 + '%' }
-    if (name === 'X')
-      return (
-        <span key={name} style={style} className="rv-origin">
-          {t('Start')}
-        </span>
-      )
-    if (!graph.battles.includes(name))
-      return (
-        <span key={name} style={style} className="rv-transit">
-          {name}
-        </span>
-      )
-    const label = t('{map} {node} · {formations}', {
-      map,
-      node: name,
-      formations: choices[name].map((id) => formations[id]).join(' / ') || formations[0],
-    })
-    return (
-      <button
-        key={name}
-        style={style}
-        type="button"
-        className={'rv-node' + (choices[name].length ? ' assigned' : '')}
-        aria-label={label}
-        title={label}
-        aria-pressed={node === name}
-        onClick={() => chooseNode(name)}
-      >
-        {name}
-      </button>
-    )
-  }
   const leveling = tab === 'leveling' && (
     <section className="general">
-      {group(
-        t('Retreat only'),
-        retreat('retreat52', t('5-2 C · Retreat only'), 'C'),
-        retreat('retreat75', t('7-5 A · Retreat only'), 'A')
-      )}
       {group(
         t('Formations'),
         <div key="rv-formation" className="rv-formation">
@@ -139,7 +79,7 @@ module.exports = function levelingSection({
             <label>
               {t('Map')}
               <select
-                aria-label={t('Leveling map')}
+                aria-label={t('Sortie map')}
                 value={map}
                 onChange={(x) => {
                   const map = x.target.value
@@ -177,23 +117,42 @@ module.exports = function levelingSection({
           >
             {formations.map(formationButton)}
           </div>
-          <div className="rv-chart" role="group" aria-label={t('{map} route map', { map })}>
-            <svg viewBox="0 0 600 300" aria-hidden={true}>
-              {graph.routes.slice(1).map(edge)}
-            </svg>
-            {Object.entries(graph.points).map(point)}
+          <MapChart
+            map={map}
+            graph={graph}
+            node={node}
+            choices={choices}
+            formations={formations}
+            chooseNode={chooseNode}
+          />
+          <div className="rv-native-legend">
+            <span>
+              <b>▸ D</b> {t('Selected')}
+            </span>
+            <span>
+              <b>F ✓</b> {t('Selected formations')}
+            </span>
+            <span className="rv-asw-key">
+              <img src={MapChart.submarine} alt="" width="32" height="16" />{' '}
+              {t('ASW / submarine boss')}
+            </span>
           </div>
-          <div className="rv-legend">
-            <span>{t('Selected')}</span>
-            <span>{t('Selected formations')}</span>
-            <span>{t('Unrestricted')}</span>
-          </div>
+          <p>
+            {t(
+              'The map shows all documented routes; availability depends on phase and routing conditions.'
+            )}
+          </p>
           <p>
             {t(
               'Choose one or more formations. If none of your choices are available in battle, you can choose freely. Select Unrestricted to clear your selection.'
             )}
           </p>
         </div>
+      )}
+      {group(
+        t('Retreat only'),
+        retreat('retreat52', t('5-2 C · Retreat only'), 'C'),
+        retreat('retreat75', t('7-5 A · Retreat only'), 'A')
       )}
     </section>
   )

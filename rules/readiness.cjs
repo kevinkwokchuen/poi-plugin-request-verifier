@@ -33,14 +33,18 @@ const rule = (id) => ({
               required: settings.moraleThreshold,
             })
           )
-      } else if (!s.slots)
-        issues.push(issue('Equipment slots not verified for {ship}.', { ship }, true))
-      else {
-        const empty = s.slots.every((x) => x === -1) && s.ex <= 0
+      } else {
+        const occupied =
+          s.slots?.map((x) => x !== -1) ?? (id === 'EMPTY_SLOTS' ? s.occupancy : null)
+        if (!occupied) {
+          issues.push(issue('Equipment slots not verified for {ship}.', { ship }, true))
+          continue
+        }
+        const empty = !!s.slots && !occupied.some(Boolean) && s.ex <= 0
         if (id === 'EMPTY_SHIP' && empty)
           issues.push(issue('{ship}: no equipment fitted.', { ship }))
         if (id === 'EMPTY_SLOTS' && !(empty && settings.EMPTY_SHIP)) {
-          const slots = s.slots.flatMap((x, i) => (x === -1 ? [i + 1] : []))
+          const slots = occupied.flatMap((filled, i) => (filled ? [] : [i + 1]))
           if (slots.length)
             issues.push(
               issue('{ship}: empty equipment slots {slots}.', { ship, slots: slots.join(', ') })

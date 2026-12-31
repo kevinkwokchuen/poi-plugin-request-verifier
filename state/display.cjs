@@ -24,6 +24,9 @@ function reducer(state = initial, action) {
     unsaved,
     generation,
     connected,
+    maskingEnabled,
+    maskingRevision,
+    maskingStatus,
   } = action.payload
   const next = {
     display,
@@ -37,6 +40,9 @@ function reducer(state = initial, action) {
     unsaved,
     generation,
     connected,
+    maskingEnabled,
+    maskingRevision,
+    maskingStatus,
   }
   return unchanged(state, next) ? state : next
 }

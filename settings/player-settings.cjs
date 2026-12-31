@@ -4,11 +4,12 @@ const ship = require('../engine/ship-acquisition.cjs'),
   remodel = require('../engine/remodel-opportunity.cjs')
 const acquisition = require('../engine/equipment-acquisition.cjs')
 const { createHash } = require('node:crypto')
-const { freshFormations } = require('../rules/leveling.cjs')
+const { legacyFormations, freshFormations, freshRetreats } = require('../rules/leveling.cjs')
 const {
   policyKey: key,
   previousActivePolicy,
   previousV11Policy,
+  previousV12Policy,
   previousPolicy,
 } = require('./settings-keys.cjs')
 const [legacyKey, previousKey, v3Key, v4Key, v5Key, v6Key, v7Key, v8Key, v9Key, v10Key] =
@@ -36,7 +37,7 @@ const levelingDefaults = () => ({
   enabled: true,
   retreat52: false,
   retreat75: false,
-  formations: freshFormations(),
+  formations: legacyFormations(),
 })
 const defaultsV10 = () => ({
   ...legacyDefaults(),
@@ -124,7 +125,7 @@ function validateV10(x) {
   )
     return null
   const l = x.leveling,
-    expected = freshFormations()
+    expected = legacyFormations()
   if (
     !exact(l, ['enabled', 'retreat52', 'retreat75', 'formations']) ||
     typeof l.enabled !== 'boolean' ||
@@ -258,7 +259,7 @@ function storedV10(config, repair = false) {
     if (!exact(prior, ['retreat52', 'retreat75', 'formations'])) return null
     // V7 had one flat 7-1 table. V8 had both maps and one ID per node.
     const old = v8 === null ? { '7-1': prior.formations } : prior.formations
-    const next = freshFormations()
+    const next = legacyFormations()
     if (!exact(old, v8 === null ? ['7-1'] : Object.keys(next))) return null
     for (const [map, nodes] of Object.entries(old)) {
       if (!exact(nodes, Object.keys(next[map]))) return null
@@ -326,7 +327,13 @@ const providerDefaults = () => ({
   expeditionProvider: 'auto',
   greatSuccessThreshold: 95,
 })
-const defaults = () => ({ ...defaultsV11(), ...providerDefaults() })
+const defaultsV12 = () => ({ ...defaultsV11(), ...providerDefaults() })
+function expandLeveling(l) {
+  const formations = freshFormations()
+  for (const [map, nodes] of Object.entries(l.formations)) Object.assign(formations[map], nodes)
+  return { ...l, formations, retreatNodes: freshRetreats() }
+}
+const defaults = () => ({ ...defaultsV12(), leveling: expandLeveling(levelingDefaults()) })
 function validateV11(x) {
   if (!exact(x, Object.keys(defaultsV11()))) return null
   const fields = newDefaults()
@@ -342,9 +349,9 @@ function validateV11(x) {
   if (!normalized) return null
   return { ...JSON.parse(JSON.stringify(x)), ...normalized }
 }
-function validate(x) {
+function validateV12(x) {
   if (
-    !exact(x, Object.keys(defaults())) ||
+    !exact(x, Object.keys(defaultsV12())) ||
     typeof x.EXPED_GREAT_SUCCESS !== 'boolean' ||
     !['auto', 'ezexped', 'fleet-advisor'].includes(x.expeditionProvider) ||
     !int(x.greatSuccessThreshold, 1, 100)
@@ -356,17 +363,79 @@ function validate(x) {
   if (!normalized) return null
   return { ...JSON.parse(JSON.stringify(x)), ...normalized }
 }
-function stored(config, repair = false, legacy = false) {
-  const current = config.get(legacy ? previousV11Policy : key, undefined)
+// The first V13 profiles stored all 17 maps. Validate and preserve those
+// preferences on edit, but never expose retired maps to the chart or planner.
+const retiredFormationNodes = {
+  '2-1': 'ACDFH',
+  '2-2': 'BDEGK',
+  '2-3': 'AEFJKMN',
+  '3-4': 'ABCGHMNP',
+  '3-5': 'BDEFGHK',
+  '4-4': 'ABEFGHIK',
+  '4-5': 'BDEFGHJKNOST',
+  '5-5': 'BCGHJKMNPS',
+  '6-5': 'ABCDEFGHIJ',
+  '7-2': 'BCEGHIJM',
+}
+function validate(x) {
+  if (!exact(x, Object.keys(defaults()))) return null
+  let l = x.leveling
+  const expected = freshFormations()
+  // R8 and R9 predate 1-6. Add unrestricted choices in memory only. The
+  // original payload must still match its confirmation before use.
+  if (obj(l?.formations) && !Object.hasOwn(l.formations, '1-6')) {
+    l = { ...l, formations: { ...l.formations, '1-6': expected['1-6'] } }
+  }
+  if (!exact(l?.formations, Object.keys(expected))) {
+    for (const [map, nodes] of Object.entries(retiredFormationNodes))
+      expected[map] = Object.fromEntries([...nodes].map((node) => [node, []]))
+  }
+  if (
+    !exact(l, ['enabled', 'retreat52', 'retreat75', 'formations', 'retreatNodes']) ||
+    !exact(l.retreatNodes, Object.keys(freshRetreats())) ||
+    !Object.values(l.retreatNodes).every((v) => typeof v === 'boolean') ||
+    !exact(l.formations, Object.keys(expected)) ||
+    !Object.keys(expected).every(
+      (map) =>
+        exact(l.formations[map], Object.keys(expected[map])) &&
+        Object.values(l.formations[map]).every(
+          (v) =>
+            Array.isArray(v) &&
+            v.length <= 6 &&
+            new Set(v).size === v.length &&
+            [...v].every((id) => int(id, 1, 6))
+        )
+    )
+  )
+    return null
+  const { retreatNodes, ...old } = l
+  old.formations = Object.fromEntries(
+    Object.keys(legacyFormations()).map((k) => [k, l.formations[k]])
+  )
+  const normalized = validateV12({ ...x, leveling: old })
+  return normalized ? { ...normalized, leveling: JSON.parse(JSON.stringify(l)) } : null
+}
+function stored(config, repair = false, version = 13) {
+  const legacy = version === 11
+  const current = config.get(
+    legacy ? previousV11Policy : version === 12 ? previousV12Policy : key,
+    undefined
+  )
   if (current === undefined) {
+    if (version === 13) {
+      const old = stored(config, repair, 12)
+      return old
+        ? { ...old, global: { ...old.global, leveling: expandLeveling(old.global.leveling) } }
+        : null
+    }
     if (!legacy) {
-      const old = stored(config, repair, true)
+      const old = stored(config, repair, 11)
       return old ? { ...old, global: { ...old.global, ...providerDefaults() } } : null
     }
     const prior = storedV10(config, repair)
     return prior ? { ...prior, global: { ...prior.global, ...newDefaults() } } : null
   }
-  const check = legacy ? validateV11 : validate
+  const check = legacy ? validateV11 : version === 12 ? validateV12 : validate
   if (typeof current !== 'string' || current.length > 4000000) return null
   let data
   try {
@@ -379,7 +448,7 @@ function stored(config, repair = false, legacy = false) {
   if (!normalized) {
     if (!repair || !obj(data.global)) return null
     const g = data.global,
-      base = legacy ? defaultsV11() : defaults()
+      base = legacy ? defaultsV11() : version === 12 ? defaultsV12() : defaults()
     for (const k of Object.keys(base))
       if (typeof base[k] === 'boolean' && typeof g[k] !== 'boolean') g[k] = base[k]
     for (const [k, min, max] of [
@@ -430,6 +499,7 @@ function migrate(config) {
       return config.get(key, null) === raw ? 'MIGRATED' : 'UNCONFIRMED'
     }
     if (
+      config.get(previousV12Policy, undefined) === undefined &&
       config.get(previousV11Policy, undefined) === undefined &&
       config.get(previousActivePolicy, undefined) === undefined &&
       !Array.from({ length: 10 }, (_, i) => previousPolicy(i + 1)).some(

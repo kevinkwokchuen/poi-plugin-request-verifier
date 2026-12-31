@@ -4,6 +4,7 @@
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 const { applies } = require('../rules/expedition-requirements.cjs')
+const requirements = require('../data/expedition-requirements.json')
 const definitions = Object.freeze({
   ezexped: {
     name: 'EZ Exped',
@@ -40,13 +41,21 @@ function matches(stock, id) {
     ? stock.plugins.filter((p) => p?.packageName === definitions[id].packageName)
     : []
 }
+function installedProviders(stock) {
+  return Object.keys(definitions).flatMap((id) => {
+    const list = matches(stock, id)
+    const p = list[0]
+    return list.length === 1 && p.isInstalled === true
+      ? [{ id, name: typeof p.name === 'string' && p.name.trim() ? p.name : definitions[id].name }]
+      : []
+  })
+}
 function preference(stock, selected) {
-  const id =
-    selected !== 'auto'
-      ? selected
-      : Object.keys(definitions).find((k) => matches(stock, k).some((p) => p.enabled === true))
-  if (!definitions[id]) return { id: 'none', name: '' }
-  return { id, name: definitions[id].name }
+  const options = installedProviders(stock)
+  return (
+    options.find((p) => p.id === selected) ??
+    options.find((p) => matches(stock, p.id)[0].enabled === true) ?? { id: 'none', name: '' }
+  )
 }
 function metadata(stock, id) {
   if (!definitions[id]) return null
@@ -158,7 +167,7 @@ function active(stock, id) {
     if (status?.idle !== true || status.reason !== null) return null
     identity.push(gate.instanceId, token(gate), token(gate.inspect))
   }
-  return { modules, signature: digest(identity), target }
+  return { root, modules, signature: digest(identity), target }
 }
 function moduleGraph(root, modules) {
   const seen = new Set(),
@@ -267,6 +276,31 @@ function observation(stock, action, state) {
     ]),
   }
 }
+// D2 owner policy: LOS 70 even if the selected companion omits it. For
+// known non-air equipment, both pinned models count at least observed LOS;
+// positive improvement contributions are not needed for a lower-bound pass.
+// With aircraft or unclassified attachments, do not infer an effective LOS.
+const nonAirTypes = new Set([
+  1, 2, 3, 4, 5, 12, 13, 14, 15, 21, 22, 24, 30, 32, 38, 40, 46, 50, 51, 52, 81, 93, 95,
+])
+function readIndependentLos(stock, action, state) {
+  if (!requirements[action.missionId]?.strictLOS) return null
+  try {
+    const obs = observation(stock, action, state)
+    if (
+      !obs ||
+      obs.members.some(({ gear }) => gear.some(([, m]) => !nonAirTypes.has(m.api_type[2])))
+    )
+      return null
+    return {
+      lower: obs.members.reduce((sum, { ship }) => sum + ship.api_sakuteki[0], 0),
+      exact: obs.members.every(({ gear }) => gear.every(([item]) => item.api_level === 0)),
+      signature: obs.stamp,
+    }
+  } catch {
+    return null
+  }
+}
 function ezRead(modules, stock, action, obs, target) {
   const [sel, fleet, req, ereq] = modules.map((m) => m.exports)
   const f = fleet.mkFleetInfoSelector(action.deckId)(stock)
@@ -323,6 +357,22 @@ function ezRead(modules, stock, action, obs, target) {
     )
   )
     return null
+  // Credit only the pinned provider's exact normal predicates for the same mission.
+  // Missing, conflicting or differently scoped predicates leave RV's uncertainty intact.
+  const statTypes = {
+    FP: ['TotalFirepower', 'firepower'],
+    AA: ['TotalAntiAir', 'antiAir'],
+    ASW: ['TotalAsw', 'asw'],
+    LOS: ['TotalLos', 'los'],
+  }
+  const statChecks = {}
+  for (const [stat, required] of Object.entries(requirements[action.missionId]?.stats ?? {})) {
+    if (!Object.hasOwn(statTypes, stat)) continue
+    const [type, field] = statTypes[stat]
+    const checks = result.norm.filter((x) => x.ereq?.type === type)
+    if (checks.length === 1 && checks[0].ereq[field] === required)
+      statChecks[stat] = checks[0].result.sat
+  }
   const normal = result.norm.every((x) => x.result.sat)
   const supplied = result.resupply.result.sat
   if (
@@ -348,6 +398,7 @@ function ezRead(modules, stock, action, obs, target) {
     normal,
     supplied,
     estimate,
+    statChecks,
     extraConditions: result.gs.filter((x) => x !== gs[0]).every((x) => x.result.sat),
   }
 }
@@ -379,10 +430,34 @@ function faRead(modules, stock, action, obs) {
   const supplyChecks = r.checks.filter((x) => x.type === 'resupply')
   if (supplyChecks.length !== 1 || supplyChecks[0].sat !== supplied) return null
   const estimate = r.greatSuccess?.estimatedPercent
+  const spec = modules[0].exports.DATA?.missions?.[action.missionId]
+  const statChecks = {}
+  const statTypes = {
+    FP: ['firepower', 'totalFirepower'],
+    AA: ['antiAir', 'totalAntiAir'],
+    ASW: ['asw', 'totalAsw'],
+    LOS: ['los', 'totalLos'],
+  }
+  for (const [stat, required] of Object.entries(requirements[action.missionId]?.stats ?? {})) {
+    if (!Object.hasOwn(statTypes, stat)) continue
+    const [field, type] = statTypes[stat]
+    const checks = r.checks.filter((x) => x.type === type)
+    const check = checks[0]
+    if (
+      spec?.totals?.[field] === required &&
+      checks.length === 1 &&
+      check.right === required &&
+      rate(check.left) &&
+      check.sat === check.left >= required &&
+      (!check.estimated || (check.uncertain === false && check.sat === true))
+    )
+      statChecks[stat] = check.sat
+  }
   return {
     normal: r.checks.filter((x) => x.type !== 'resupply').every((x) => x.sat),
     supplied,
     estimate: rate(estimate) && estimate <= 100 ? estimate : null,
+    ...(spec?.totals ? { statChecks } : {}),
   }
 }
 function read(stock, action, state, settings) {
@@ -400,9 +475,18 @@ function read(stock, action, state, settings) {
     if (id === 'fleet-advisor') {
       const spec = modules[0].exports.DATA?.missions?.[action.missionId]
       if (!spec) return unavailable('mission', signature)
-      // Monthly stat qualification is still independent and unresolved.
-      // Do not trigger a companion's lazy-loading stat engine.
-      if (spec.totals) return unavailable('stat-qualification', signature)
+      if (spec.totals) {
+        // The pinned evaluator lazily imports this module. Only read after the
+        // companion itself has already loaded it as a child of the evaluator.
+        // active() has qualified that entire cached module graph and update gate.
+        const stats = loaded(session.root, 'src/domain/expeditions/expedition_stats.js')
+        if (
+          !stats ||
+          !modules[0].children.includes(stats) ||
+          typeof stats.exports?.createStatReader !== 'function'
+        )
+          return unavailable('stat-qualification', signature)
+      }
     }
     if (!obs) return unavailable('evidence', signature)
     const outcome =
@@ -422,4 +506,4 @@ function read(stock, action, state, settings) {
     return unavailable('provider-error')
   }
 }
-module.exports = { preference, threshold, read }
+module.exports = { installedProviders, preference, threshold, read, readIndependentLos }

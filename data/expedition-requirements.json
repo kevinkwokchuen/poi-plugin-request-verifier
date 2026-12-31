@@ -748,10 +748,11 @@
     "stats": {
       "FP": 60,
       "AA": 80,
-      "ASW": 50
+      "ASW": 50,
+      "LOS": 70
     },
     "drums": null,
-    "disputedLOS": 70
+    "strictLOS": true
   },
   "133": {
     "name": "D3",

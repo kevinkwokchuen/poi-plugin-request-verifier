@@ -1,5 +1,21 @@
 # Changelog / 更新日志
 
+## 1.2.1-beta.1
+
+**English**
+
+- Sortie Masking works even when Verifier is off. Choose formations by node on eight maps. At 5-2 C and 7-5 A, you can also mask the Advance button with **Retreat only**.
+- Expedition supply and Great Success checks recover more reliably after resupply or re-enabling Verifier. Checks still use the fleet and mission you send, even if a companion plugin shows another mission.
+- Reduced false warnings about empty equipment slots, morale after air base changes and damage control on advance.
+- Fixed a timing issue that could cut the 30-second warning countdown short. Routine resource and repair updates keep an advance warning open when the assessment is unchanged.
+
+**简体中文**
+
+- 关闭防误操作后仍可使用出击按钮遮罩。可在八个海域按节点选择阵型，也可在 5-2 C 和 7-5 A 开启**只能撤退**，遮住进击按钮。
+- 补给或重新开启防误操作后，远征补给和大成功检查能更可靠地恢复。即使联动插件显示的是其他任务，检查仍以实际派出的舰队和远征任务为准。
+- 减少了装备栏空置、调整基地航空队后的疲劳状态及进击时损管识别的误报。
+- 修复了警告显示后 30 秒倒计时可能提前结束的问题。刷新资源或入渠信息时，若判断结果未变，进击警告会保持显示。
+
 ## 1.2.0-beta.1
 
 **English**

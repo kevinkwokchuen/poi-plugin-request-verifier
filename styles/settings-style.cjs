@@ -135,11 +135,12 @@ module.exports += `
 .rv-settings .rv-choices button.rv-choice:focus-visible{outline:2px solid #b6dcff;outline-offset:1px}
 .rv-settings .rv-choices button.rv-choice:disabled{cursor:default;opacity:.6}
 .rv-settings .rv-map-controls select{min-width:0;background:#303943;color:inherit;border:1px solid #61717d;border-radius:4px;padding:5px;font:inherit;font-weight:400}
-.rv-settings .rv-chart{position:relative;margin:14px auto 10px;aspect-ratio:2;max-width:720px;border-radius:7px;background:#202e3a;container-type:inline-size}
+.rv-settings .rv-chart{position:relative;margin:14px auto 10px;aspect-ratio:5/3;max-width:720px;border-radius:7px;background:#202e3a;container-type:inline-size}
+.rv-settings .rv-chart .rv-terrain{position:absolute;inset:0;width:100%;height:100%;border-radius:7px;object-fit:contain;pointer-events:none}
 .rv-settings .rv-chart svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .rv-settings .rv-chart :is(button.rv-node,span){position:absolute;transform:translate(-50%,-50%);border-radius:50%;padding:0;display:grid;place-items:center;line-height:1;font-size:clamp(10px,3cqw,15px);min-width:0;min-height:0}
-.rv-settings .rv-chart button.rv-node{width:clamp(20px,7.6cqw,38px);aspect-ratio:1;height:auto;background:#30465a;color:#f4f9ff;border:1px solid #92abc2;font-weight:700}
-.rv-settings .rv-chart span.rv-transit{width:4.3cqw;aspect-ratio:1;color:#adbdca;background:#202e3a}
+.rv-settings .rv-chart button.rv-node{width:clamp(16px,4.2cqw,30px);aspect-ratio:1;height:auto;background:#30465a;color:#f4f9ff;border:1px solid #92abc2;font-weight:700}
+.rv-settings .rv-chart span.rv-transit{width:clamp(14px,3.7cqw,28px);aspect-ratio:1;color:#adbdca;background:#202e3a}
 .rv-settings .rv-chart span.rv-origin{border-radius:4px;color:#d2e4ef;background:#354d60;padding:3px}
 .rv-settings .rv-chart button.rv-node.assigned{background:#14675f;border-color:#64dbcd}
 .rv-settings .rv-chart button.rv-node[aria-pressed=true]{background:#2771b9;color:white;border:2px solid white}
@@ -148,6 +149,51 @@ module.exports += `
 .rv-settings .rv-legend span::before{content:'';background:#30465a;border:1px solid #92abc2;border-radius:50%;display:inline-block;width:9px;height:9px;margin-right:5px}
 .rv-settings .rv-legend span:first-child::before{background:#2771b9;border-color:white}
 .rv-settings .rv-legend span:nth-child(2)::before{background:#14675f;border-color:#64dbcd}
+
+.rv-settings .rv-native-chart{width:100%;max-width:none;aspect-ratio:1085/593;overflow:hidden;position:relative;margin:12px 0 8px;border-radius:0;background:#183751;container-type:inline-size}
+.rv-settings .rv-native-chart .rv-terrain{position:absolute;inset:auto;left:-5.714285714286%;top:-9.274873524452%;width:110.599078341014%;height:121.41652613828%;max-width:none;border-radius:0;object-fit:fill;visibility:visible;pointer-events:none}
+.rv-settings .rv-native-chart svg{position:absolute;width:100%;height:100%;inset:0;pointer-events:none}
+.rv-settings .rv-native-chart .rv-label-leaders line{stroke:#faf0b4;stroke-width:1.5;stroke-linecap:round;opacity:.96}
+.rv-settings .rv-native-chart :is(button.rv-node,span.rv-origin,span.rv-transit){position:absolute;transform:translate(-50%,-50%);width:clamp(18px,4.2cqw,30px);height:auto;aspect-ratio:1;background:transparent!important;border:0!important;padding:0;font-size:0;color:transparent;overflow:visible;box-shadow:none;z-index:2;display:block}
+.rv-settings .rv-native-chart [data-icon=boss]{width:clamp(22px,5.1cqw,37px)}
+.rv-settings .rv-native-chart [data-icon=start]{width:7.5cqw}
+.rv-settings .rv-native-chart [data-icon=airraid],.rv-settings .rv-native-chart [data-icon=airbattle]{width:6.4cqw}
+.rv-settings .rv-native-chart .mock-node-art{position:absolute;width:2.9cqw;min-width:12px;height:auto;max-width:none;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;filter:drop-shadow(0 1px 1px #0007)}
+.rv-settings .rv-native-chart [data-icon=boss] .mock-node-art{width:4.88cqw;min-width:18px}
+.rv-settings .rv-native-chart [data-icon=start] .mock-node-art{width:7.5cqw;min-width:24px}
+.rv-settings .rv-native-chart [data-icon=airraid] .mock-node-art,.rv-settings .rv-native-chart [data-icon=airbattle] .mock-node-art{width:6.4cqw;min-width:20px}
+.rv-settings .rv-native-chart button.rv-node[aria-pressed=true]{outline:none;z-index:4}
+.rv-settings .rv-native-chart button.rv-node:is(:hover,:focus-visible){outline:none;z-index:5}
+.rv-settings .rv-native-chart .mock-asw{position:absolute;left:calc(100% + 2px);top:50%;transform:translateY(-50%);width:4.5cqw;min-width:15px;max-width:34px;height:auto;pointer-events:none}
+.rv-settings .rv-native-chart .mock-node-label{position:absolute;top:calc(50% + var(--label-y,0px));left:calc(50% + var(--label-x,0px));transform:translate(-50%,-50%);display:block;min-width:1.45em;width:max-content;font:750 clamp(12px,2.0cqw,18px)/1.15 'Segoe UI',sans-serif;color:#fff;background:#12273dec;padding:2px 4px;border-radius:4px;text-align:center;text-shadow:none;box-shadow:0 1px 2px #0006;white-space:nowrap;pointer-events:none}
+.rv-settings .rv-native-chart button.rv-node :is(.mock-node-label,.mock-node-art){pointer-events:auto}
+.rv-settings .rv-native-chart button.rv-node[aria-pressed=true] .mock-node-label{background:#f6f8fb;color:#15263d;font-weight:800}
+.rv-settings .rv-native-chart button.rv-node:focus-visible .mock-node-label{outline:2px solid #ffef9d;outline-offset:1px}
+.rv-native-legend{display:flex;flex-wrap:wrap;gap:10px;font-size:12px}
+.rv-native-legend b{background:#15263d;color:white;border-radius:3px;padding:2px 5px}
+.rv-native-legend span:first-child b{background:#f6f8fb;color:#15263d}
+.rv-settings .rv-policy-content{border:0;min-width:0;padding:0;margin:0}
+.rv-settings .rv-policy-off{opacity:.6}
+.rv-settings .rv-policy-content>.count{margin:0 0 10px;font-size:12px}
 `
 
-module.exports += "\n/* Base the layout on the space available to the panel. */\n.rv-panel-root {\n  container: rvPanel / size;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n}\n.rv-panel-root > .rv-verifier-switch .rv-verifier-label,\n.rv-settings .option-copy, .rv-settings .rv-pagebar,\n.rv-settings .rv-list-head, .rv-settings .rv-settings-scroll .toolbar {\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.rv-settings .rv-pagebar { flex-wrap: wrap; }\n.rv-settings .rv-settings-scroll .toolbar input[type=search],\n.rv-settings .protect-controls input[type=search] {\n  min-width: min(150px, 100%);\n  max-width: min(400px, 100%);\n}\n.rv-settings .rv-settings-scroll .popup { box-sizing: border-box; max-width: 100%; }\n/* When the controls would crowd out the list, the panel becomes one scrollport. */\n@container rvPanel (max-height: 360px),\n           rvPanel (max-width: 650px) and (max-height: 425px),\n           rvPanel (max-width: 460px) and (max-height: 490px),\n           rvPanel (max-width: 330px) and (max-height: 565px) {\n  .rv-panel-root > .rv-settings {\n    flex: 0 0 auto;\n    height: auto;\n    overflow: visible;\n  }\n  .rv-panel-root .rv-settings-frame {\n    position: static;\n    overflow: visible;\n  }\n  .rv-panel-root .rv-settings-frame > :is(header, .rv-type-bar, .rv-settings-scroll, .savebar) {\n    flex: 0 0 auto;\n    height: auto;\n    max-height: none;\n    overflow: visible;\n    margin: 0;\n  }\n}\n/* Keep the number, its label and the toggle together without squeezing the copy. */\n@container rvSettings (max-width: 460px) {\n  .rv-settings .option-row:has(input[type=number]) {\n    flex-direction: column;\n    align-items: stretch;\n  }\n  .rv-settings .option-row .warning-control:has(input[type=number]) {\n    justify-content: space-between;\n    flex-wrap: wrap;\n    gap: 6px;\n  }\n  .rv-settings .warning-control label:not(.switch) {\n    min-width: 0;\n    max-width: 100%;\n    overflow-wrap: anywhere;\n    flex-wrap: wrap;\n  }\n  .rv-settings .warning-control input[type=number] { flex: none; }\n  .rv-settings .rv-settings-scroll .toolbar input[type=search] { flex-basis: 100%; }\n}\n@container rvSettings (max-width: 380px) {\n  .rv-settings [data-tab=ships] button.family-head {\n    display: grid;\n    grid-template-columns: auto minmax(0, 1fr) auto;\n    gap: 3px 7px;\n    padding: 6px;\n  }\n  .rv-settings [data-tab=ships] button.family-head > .image {\n    grid-area: 1 / 1 / 3 / 2;\n    align-self: center;\n    margin: 0;\n  }\n  .rv-settings [data-tab=ships] button.family-head > .family-namebox {\n    grid-area: 1 / 2;\n    text-align: left;\n    overflow-wrap: anywhere;\n  }\n  .rv-settings [data-tab=ships] button.family-head > .owned {\n    grid-area: 2 / 2;\n    text-align: left;\n    overflow-wrap: anywhere;\n  }\n  .rv-settings [data-tab=ships] button.family-head > .chevron {\n    grid-area: 1 / 3 / 3 / 4;\n  }\n}\n@container rvSettings (max-width: 310px) {\n  .rv-settings [data-tab=ships] button.family-head {\n    grid-template-columns: minmax(0, 1fr) auto;\n  }\n  .rv-settings [data-tab=ships] button.family-head > .image {\n    grid-area: 1 / 1;\n    justify-self: start;\n  }\n  .rv-settings [data-tab=ships] button.family-head > .family-namebox { grid-area: 2 / 1 / 3 / 3; }\n  .rv-settings [data-tab=ships] button.family-head > .owned { grid-area: 3 / 1 / 4 / 3; }\n  .rv-settings [data-tab=ships] button.family-head > .chevron { grid-area: 1 / 2; }\n}\n\n";
+module.exports += "\n/* Base the layout on the space available to the panel. */\n.rv-panel-root {\n  container: rvPanel / size;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n}\n.rv-panel-root .rv-verifier-switch .rv-verifier-label,\n.rv-settings .option-copy, .rv-settings .rv-pagebar,\n.rv-settings .rv-list-head, .rv-settings .rv-settings-scroll .toolbar {\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.rv-settings .rv-pagebar { flex-wrap: wrap; }\n.rv-settings .rv-settings-scroll .toolbar input[type=search],\n.rv-settings .protect-controls input[type=search] {\n  min-width: min(150px, 100%);\n  max-width: min(400px, 100%);\n}\n.rv-settings .rv-settings-scroll .popup { box-sizing: border-box; max-width: 100%; }\n/* When the controls would crowd out the list, the panel becomes one scrollport. */\n@container rvPanel (max-height: 360px),\n           rvPanel (max-width: 650px) and (max-height: 425px),\n           rvPanel (max-width: 460px) and (max-height: 490px),\n           rvPanel (max-width: 330px) and (max-height: 565px) {\n  .rv-panel-root > .rv-settings {\n    flex: 0 0 auto;\n    height: auto;\n    overflow: visible;\n  }\n  .rv-panel-root .rv-settings-frame {\n    position: static;\n    overflow: visible;\n  }\n  .rv-panel-root .rv-settings-frame > :is(header, .rv-type-bar, .rv-settings-scroll, .savebar) {\n    flex: 0 0 auto;\n    height: auto;\n    max-height: none;\n    overflow: visible;\n    margin: 0;\n  }\n}\n/* Keep the number, its label and the toggle together without squeezing the copy. */\n@container rvSettings (max-width: 460px) {\n  .rv-settings .option-row:has(input[type=number]) {\n    flex-direction: column;\n    align-items: stretch;\n  }\n  .rv-settings .option-row .warning-control:has(input[type=number]) {\n    justify-content: space-between;\n    flex-wrap: wrap;\n    gap: 6px;\n  }\n  .rv-settings .warning-control label:not(.switch) {\n    min-width: 0;\n    max-width: 100%;\n    overflow-wrap: anywhere;\n    flex-wrap: wrap;\n  }\n  .rv-settings .warning-control input[type=number] { flex: none; }\n  .rv-settings .rv-settings-scroll .toolbar input[type=search] { flex-basis: 100%; }\n}\n@container rvSettings (max-width: 380px) {\n  .rv-settings [data-tab=ships] button.family-head {\n    display: grid;\n    grid-template-columns: auto minmax(0, 1fr) auto;\n    gap: 3px 7px;\n    padding: 6px;\n  }\n  .rv-settings [data-tab=ships] button.family-head > .image {\n    grid-area: 1 / 1 / 3 / 2;\n    align-self: center;\n    margin: 0;\n  }\n  .rv-settings [data-tab=ships] button.family-head > .family-namebox {\n    grid-area: 1 / 2;\n    text-align: left;\n    overflow-wrap: anywhere;\n  }\n  .rv-settings [data-tab=ships] button.family-head > .owned {\n    grid-area: 2 / 2;\n    text-align: left;\n    overflow-wrap: anywhere;\n  }\n  .rv-settings [data-tab=ships] button.family-head > .chevron {\n    grid-area: 1 / 3 / 3 / 4;\n  }\n}\n@container rvSettings (max-width: 310px) {\n  .rv-settings [data-tab=ships] button.family-head {\n    grid-template-columns: minmax(0, 1fr) auto;\n  }\n  .rv-settings [data-tab=ships] button.family-head > .image {\n    grid-area: 1 / 1;\n    justify-self: start;\n  }\n  .rv-settings [data-tab=ships] button.family-head > .family-namebox { grid-area: 2 / 1 / 3 / 3; }\n  .rv-settings [data-tab=ships] button.family-head > .owned { grid-area: 3 / 1 / 4 / 3; }\n  .rv-settings [data-tab=ships] button.family-head > .chevron { grid-area: 1 / 2; }\n}\n\n";
+
+module.exports += `
+.rv-switches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;flex:0 0 auto;padding:5px 8px}
+.rv-switches .rv-verifier-switch{min-width:0}
+.rv-switches .rv-verifier-label{line-height:1.35}
+.rv-switches .rv-verifier-label strong{flex:none;max-width:100%}
+@container rvPanel (min-width:561px){
+  .rv-switches .rv-verifier-label{flex-direction:column;align-items:flex-start}
+}
+.rv-panel-root .rv-settings-frame>header{padding:4px 8px}
+.rv-panel-root .rv-settings .tabs button{padding:4px 8px;min-height:30px}
+.rv-settings .rv-masking-intro{margin:0 0 8px;font-size:13px;color:var(--muted)}
+.rv-native-legend{align-items:center}
+.rv-native-legend .rv-asw-key{display:inline-flex;align-items:center;gap:5px}
+.rv-native-legend .rv-asw-key img{display:block;flex:none}
+@container rvPanel (max-width:560px){
+  .rv-switches{grid-template-columns:minmax(0,1fr);gap:4px;padding:4px 6px}
+}
+`

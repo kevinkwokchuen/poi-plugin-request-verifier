@@ -17,6 +17,8 @@ module.exports = [
       'views/controls.cjs',
       'views/farming-row.cjs',
       'views/leveling-section.cjs',
+      'views/map-chart.cjs',
+      'views/masking-panel.cjs',
     ],
     languageOptions: {
       ecmaVersion: 2023,

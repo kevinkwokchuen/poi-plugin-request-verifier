@@ -2,15 +2,17 @@
 const { EXP_ACTION } = require('../bridge/request-interpreter.cjs')
 const { issue, result } = require('./readiness.cjs')
 const table = require('../data/expedition-requirements.json')
-const { applies } = require('./expedition-requirements.cjs')
+const { applies, strictLos } = require('./expedition-requirements.cjs')
 function assess(action, state, settings) {
   const mission = table[action.missionId]?.name ?? String(action.missionId)
   if (!applies(action)) return result('EXPED_GREAT_SUCCESS', [])
   const p = state.expeditionProvider
   const values = { mission, provider: p?.name || '—', actual: p?.estimate, required: p?.target }
   let issues = []
-  if (p?.normal === false || p?.supplied === false) {
-    if (!settings.EXPED_REQUIREMENTS || p.normal !== false)
+  const los = strictLos(action, state)
+  const strictObjection = los && los.kind !== 'pass'
+  if (p?.normal === false || p?.supplied === false || strictObjection) {
+    if (!settings.EXPED_REQUIREMENTS || (p?.normal !== false && !strictObjection))
       issues = [
         issue(
           'Expedition {mission}: Great Success cannot be assessed until requirements and supplies are met.',

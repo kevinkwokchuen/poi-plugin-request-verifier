@@ -8,7 +8,7 @@ function requestInterceptor(
   targets,
   arg,
   decode,
-  installMask,
+  _unusedMask,
   initializing = false
 ) {
   const key = Symbol.for('poi-plugin-request-verifier')
@@ -72,11 +72,6 @@ function requestInterceptor(
     flight = null,
     receipt,
     refresh = []
-  let clearMask
-  function clearLeveling() {
-    clearMask?.()
-    clearMask = null
-  }
   function received() {
     clearTimeout(receipt)
     flight = null
@@ -352,7 +347,6 @@ function requestInterceptor(
   }
   function stop() {
     active = false
-    clearLeveling()
     received()
     if (pending) settle('STOPPED')
     window.removeEventListener('pagehide', stop)
@@ -378,11 +372,6 @@ function requestInterceptor(
     if (cmd === 'cancel' && pending && pending.id === arg?.id) return settle('cancel')
     if (!active || !same()) return 'FAULT'
     if (cmd === 'health') return 'OK'
-    if (cmd === 'leveling') {
-      clearLeveling()
-      if (arg && installMask) clearMask = installMask(window, arg, () => active && same())
-      return 'OK'
-    }
     if (cmd === 'wait') {
       if (queue.length) return JSON.stringify(queue.shift())
       if (waiter) return 'FAULT'
@@ -448,7 +437,6 @@ function requestInterceptor(
     }
     if (cmd === 'reset') {
       initializing = false
-      clearLeveling()
       if (pending) settle('CHANGED', 'CONTEXT_RESET')
       received()
       refresh = []
@@ -458,15 +446,17 @@ function requestInterceptor(
     if (pending.advanceRead || pending.initialRead) return settle('CHANGED', 'REFRESH_PENDING')
     if (now() >= pending.until) return settle('TIMEOUT')
     if (cmd === 'shown') {
+      // Host and game renderers may have different performance clock origins.
+      // Bound the watchdog using a duration, never a foreign absolute deadline.
       if (
         pending.shown ||
-        !Number.isFinite(arg.until) ||
-        arg.until > now() + 30000 ||
-        arg.until <= now()
+        !Number.isFinite(arg.remaining) ||
+        arg.remaining > 30000 ||
+        arg.remaining <= 0
       )
         return settle('CHANGED', 'INVALID_WARNING_STATE')
       pending.shown = true
-      arm(pending, arg.until)
+      arm(pending, now() + arg.remaining)
       return 'OK'
     }
     return settle(cmd === 'allow' ? 'allow' : 'cancel')
