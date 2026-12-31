@@ -1,7 +1,8 @@
 'use strict'
-// Serialized with the request interceptor. Read the displayed scene only.
+// Serialized by the independent masking controller. Read the displayed scene only.
 // No Pixi callbacks, synthetic events, game writes, or guessed screen targets.
-module.exports = function installMask(win, rule, current) {
+module.exports = function installMask(win, ruleSource, current) {
+  let rule
   const doc = win.document
   if (!doc?.body || !win.setTimeout) return
   const types = [
@@ -26,6 +27,7 @@ module.exports = function installMask(win, rule, current) {
     last = ''
   }
   function close() {
+    if (closed) return
     closed = true
     if (animation) win.cancelAnimationFrame(timer)
     else win.clearTimeout(timer)
@@ -53,7 +55,8 @@ module.exports = function installMask(win, rule, current) {
   }
   const visible = (o) =>
     o && o.visible === true && o.renderable !== false && o.worldAlpha > 0 && !o._destroyed
-  const active = (o) => visible(o) && o.interactive === true && o.buttonMode === true
+  // Recognize real, visible controls before they become interactive. Do not infer geometry.
+  const active = (o) => visible(o)
   function controls(stage) {
     let result
     const pending = [stage]
@@ -150,6 +153,8 @@ module.exports = function installMask(win, rule, current) {
       close()
       return
     }
+    rule = typeof ruleSource === 'function' ? ruleSource() : ruleSource
+    if (!rule) return
     const r = renderer()
     if (!r) return
     const buttons = controls(r._lastObjectRendered)
@@ -222,14 +227,12 @@ module.exports = function installMask(win, rule, current) {
     try {
       // A real DOM hit shield keeps pointer-down off the game canvas. Also
       // intercept canvas events in the frame before first paint or after resize.
-      if (marks.includes(e.target)) {
-        e.preventDefault()
-        e.stopImmediatePropagation()
-        return
-      }
+      const wasShield = marks.includes(e.target)
       const target = inspect()
       draw(target)
-      if (!target || e.target !== target.canvas) return
+      // A stale DOM target must never bypass liveness, rule or geometry checks.
+      // Retiring the target does not replay the user's click on the canvas.
+      if (!target || (!wasShield && e.target !== target.canvas)) return
       for (const p of e.changedTouches || [e]) {
         if (target.shapes.some((s) => contains(s.xy, p.clientX, p.clientY))) {
           e.preventDefault()
@@ -243,7 +246,7 @@ module.exports = function installMask(win, rule, current) {
   }
   function draw(target) {
     if (!target) return clear()
-    const key = JSON.stringify(target.shapes)
+    const key = JSON.stringify([rule, target.shapes])
     if (last === key) return
     clear()
     for (const { xy, left, right, top, bottom } of target.shapes) {
@@ -273,15 +276,20 @@ module.exports = function installMask(win, rule, current) {
     }
     last = key
   }
-  function paint() {
+  function refresh() {
+    if (closed) return
     try {
       draw(inspect())
     } catch {
       clear()
     }
+  }
+  function paint() {
+    refresh()
     if (!closed) timer = animation ? win.requestAnimationFrame(paint) : win.setTimeout(paint, 40)
   }
   for (const type of types) win.addEventListener(type, guard, { capture: true, passive: false })
+  close.refresh = refresh
   paint()
   return close
 }

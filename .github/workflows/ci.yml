@@ -35,5 +35,6 @@ jobs:
       - run: npm run check --prefix tooling
       - run: npm run build --prefix tooling
       - run: npm run lint --prefix tooling
+      - run: npm run test:drop-locations --prefix tooling
       - name: Check the offline npm package
         run: python .github/ci/verify.py

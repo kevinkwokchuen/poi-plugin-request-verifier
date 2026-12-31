@@ -2,8 +2,8 @@
 const { t } = require('../locale.cjs'),
   L = require('./localized-hints.cjs')
 const farmingRow = require('./farming-row.cjs')
-const levelingSection = require('./leveling-section.cjs')
 const controls = require('./controls.cjs')
+const MaskingPanel = require('./masking-panel.cjs')
 const React = require('react'),
   { store } = require('views/create-store'),
   { config } = require('views/env')
@@ -30,6 +30,7 @@ function readHideLocked() {
   }
 }
 const { useSelector } = require('react-redux')
+const expeditionProvider = require('../services/expedition-provider.cjs')
 const { inventorySelector } = require('../state/inventory.cjs')
 // Local Poi artwork first. Only a visible ship may fall back to a remodel portrait
 // on Poi's current game server. Equipment icons and cards remain local.
@@ -248,7 +249,7 @@ function equipmentIndex(gear) {
   const typeOf = (id) => byId.get(id)?.gameType ?? UI.gearHint(id)?.type
   return { byId, group: (id) => groupByType.get(typeOf(id)) ?? 'Other', byType }
 }
-function equipmentBar(index, selection, change, revision) {
+function equipmentBar(index, selection, change, revision, disabled) {
   const all = selection === null
   const button = (label, on, click, child) => (
     <button
@@ -257,6 +258,7 @@ function equipmentBar(index, selection, change, revision) {
       title={label}
       aria-label={label}
       aria-pressed={on}
+      disabled={disabled}
       onClick={click}
     >
       {child}
@@ -306,6 +308,7 @@ function equipmentBar(index, selection, change, revision) {
   )
 }
 function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, onSave }) {
+  const mask = React.useContext(MaskingPanel.Context)
   const [first] = React.useState(() => {
     const p = policy.read(config, member)
     return {
@@ -315,7 +318,7 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
   })
   const [draft, setDraft] = React.useState(first.draft),
     [message, setMessage] = React.useState(first.message),
-    [requestedTab, setTab] = React.useState('general'),
+    [requestedTab, setTab] = React.useState(mask?.selected ? 'masking' : 'general'),
     [query, setQuery] = React.useState(''),
     [iconRevision, setIconRevision] = React.useState(0),
     [selectedOnly, setSelectedOnly] = React.useState(false),
@@ -335,6 +338,22 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
   }, [])
   const selectInventory = React.useMemo(inventorySelector, [])
   const data = useSelector(selectInventory)
+  const plugins = useSelector((stock) => stock.plugins)
+  const companionOptions = React.useMemo(
+    () => expeditionProvider.installedProviders({ plugins }),
+    [plugins]
+  )
+  const providerId = useSelector(
+    (stock) => expeditionProvider.preference(stock, draft.expeditionProvider).id
+  )
+  const providerName = companionOptions.find((p) => p.id === providerId)?.name
+  const providerTarget = useSelector((stock) =>
+    expeditionProvider.threshold(
+      stock,
+      expeditionProvider.preference(stock, draft.expeditionProvider).id,
+      draft.greatSuccessThreshold
+    )
+  )
   const versions = React.useMemo(() => {
     const map = new Map()
     for (const ship of Object.values(data.shipgraph ?? {})) {
@@ -380,14 +399,13 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
     }
   }
   // Only rare equipment selections need explicit permission while monitoring.
-  const [location, setLocation] = React.useState({ map: '7-1', node: 'D' })
   const visible = (k) =>
-    k === 'protection'
+    k === 'masking'
+      ? mask?.visible === true
+      : k === 'protection'
       ? draft.EQ02
       : k === 'rewards'
       ? draft.remodelProtection
-      : k === 'leveling'
-      ? draft.leveling.enabled
       : true
   const tab = visible(requestedTab) ? requestedTab : 'general'
   const rarePage = tab === 'protection',
@@ -744,19 +762,7 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
                 ? t('{source} — {details}', { source: d.heading, details: '' })
                 : d.heading}
             </strong>
-            {d.label === 'Map drop' && d.text?.split(', ').length > 8 ? (
-              <details className="map-node-details">
-                <summary>
-                  {d.text
-                    .split(', ')
-                    .map((x) => x.split('-').slice(0, 2).join('-'))
-                    .join(', ')}
-                </summary>
-                <span className="map-node-list">{d.text}</span>
-              </details>
-            ) : (
-              d.text
-            )}
+            {d.text}
             {(d.groups ?? []).map(L.group).map((g, j) => (
               <React.Fragment key={j}>
                 {j ? ' / ' : ''}
@@ -805,7 +811,7 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
     gear: t('Equipment'),
     protection: t('Rare Equipment'),
     rewards: t('Equipment Farming'),
-    leveling: t('Leveling'),
+    masking: t('Sortie Masking'),
   }
   const selectTab = (k) => {
     if (!visible(k)) return
@@ -814,6 +820,7 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
       setEditing(false)
     }
     setTab(k)
+    mask?.setSelected(k === 'masking')
     setExpanded(null)
     resetPage()
     setQuery('')
@@ -821,6 +828,12 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
     setFilterOpen(false)
     setSelectedOnly(false)
   }
+  React.useEffect(() => {
+    if (mask?.request && mask.visible) {
+      selectTab('masking')
+      mask.consumeRequest()
+    }
+  }, [mask?.request, mask?.visible])
   const filterable = ['ships', 'gear', 'rewards', 'protection'].includes(tab)
   const protection =
     tab === 'protection'
@@ -928,16 +941,6 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
   const pref = (key, label, desc) => option(label, desc, draft[key], (v) => set(key, v))
   const materialPref = (key, label, desc) =>
     option(label, desc, draft.SHIP07 && draft[key], draft.SHIP07 ? (v) => set(key, v) : null)
-  const { leveling, levelOption } = levelingSection({
-    draft,
-    option,
-    update,
-    location,
-    setLocation,
-    locked,
-    tab,
-    group,
-  })
   const general = (
     <section className="general">
       <div>
@@ -960,7 +963,7 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
           'skipTaiha22B',
           t('Noncombat Endpoints'),
           t(
-            'Skip the heavy damage warning if RV confirms the next move ends the sortie at a harbor or resource node. Applies only at 1-6 B/D, 2-2 B, 2-4 E, 3-1 B, 3-2 A, 5-6 H and 7-2 J.'
+            'Skip heavy, moderate and minor damage warnings if RV confirms the next move ends the sortie at a harbor or resource node. Applies only at 1-6 B/D, 2-2 B, 2-4 E, 3-1 B, 3-2 A, 5-6 H and 7-2 J.'
           )
         ),
         pref(
@@ -980,7 +983,122 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
           t('Expedition Supplies'),
           t('Warn before an expedition if any ship needs fuel or ammunition.')
         ),
-        levelOption('enabled', t('Leveling'), t('Enable formation and advance restrictions.'))
+        pref(
+          'EXPED_REQUIREMENTS',
+          t('Expedition Requirements'),
+          t('Check fleet composition, levels and known expedition requirements.')
+        ),
+        option(
+          t('Expedition Great Success'),
+          t(
+            'Warn if the companion estimate is below the selected Great Success target or cannot be verified.'
+          ),
+          draft.EXPED_GREAT_SUCCESS,
+          (v) => set('EXPED_GREAT_SUCCESS', v),
+          providerId === 'ezexped' ? (
+            <small>
+              {providerTarget === null
+                ? t('{provider} target unavailable', { provider: providerName })
+                : t('{provider} target: {required}%', {
+                    provider: providerName,
+                    required: providerTarget,
+                  })}
+            </small>
+          ) : (
+            number(
+              t('Target (%)'),
+              draft.greatSuccessThreshold,
+              (v) => set('greatSuccessThreshold', v),
+              100,
+              1,
+              !draft.EXPED_GREAT_SUCCESS
+            )
+          )
+        ),
+        companionOptions.length > 0 && (
+          <div className="option-row" key="expedition-provider">
+            <div className="option-copy">
+              <strong>{t('Expedition Result Provider')}</strong>
+              <small>
+                {t('Optional. RV keeps its independent checks even without a companion plugin.')}
+              </small>
+            </div>
+            <label>
+              <select
+                aria-label={t('Expedition Result Provider')}
+                value={
+                  companionOptions.some((p) => p.id === draft.expeditionProvider)
+                    ? draft.expeditionProvider
+                    : 'auto'
+                }
+                disabled={locked}
+                onChange={(e) => set('expeditionProvider', e.target.value)}
+              >
+                <option value="auto">
+                  {t('Automatic ({provider} first)', { provider: companionOptions[0].name })}
+                </option>
+                {companionOptions.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )
+      )}
+      {group(
+        t('Additional Sortie Checks'),
+        option(
+          t('Moderate Damage'),
+          t('Warn before advancing when the chosen number of ships are moderately damaged.'),
+          draft.MODERATE_DAMAGE,
+          (v) => set('MODERATE_DAMAGE', v),
+          number(
+            t('Ships'),
+            draft.moderateThreshold,
+            (v) => set('moderateThreshold', v),
+            12,
+            1,
+            !draft.MODERATE_DAMAGE
+          )
+        ),
+        option(
+          t('Minor Damage'),
+          t('Warn before advancing when the chosen number of ships are lightly damaged.'),
+          draft.MINOR_DAMAGE,
+          (v) => set('MINOR_DAMAGE', v),
+          number(
+            t('Ships'),
+            draft.minorThreshold,
+            (v) => set('minorThreshold', v),
+            12,
+            1,
+            !draft.MINOR_DAMAGE
+          )
+        ),
+        option(
+          t('Morale'),
+          t('Warn before departure based on observed fatigue.'),
+          draft.MORALE,
+          (v) => set('MORALE', v),
+          settingBox(
+            t('Include orange fatigue'),
+            draft.moraleThreshold === 30,
+            (v) => set('moraleThreshold', v ? 30 : 20),
+            !draft.MORALE
+          )
+        ),
+        pref(
+          'EMPTY_SHIP',
+          t('Unequipped Ships'),
+          t('Warn before departure if a ship has no equipment.')
+        ),
+        pref(
+          'EMPTY_SLOTS',
+          t('Empty Equipment Slots'),
+          t('Warn before departure if ordinary equipment slots are empty.')
+        )
       )}
       {group(
         t('Consumable Items'),
@@ -1128,9 +1246,6 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
   )
   const tabKeys = Object.keys(tabs).filter(visible)
   const instructions = {
-    leveling: t(
-      'Choose a map and battle node, then select the formations to allow. Changes save automatically.'
-    ),
     general: t('Choose when to show warnings.'),
     ships: t('Set a minimum or pick individual ships to keep.'),
     gear: t('Set a minimum or pick individual items to keep.'),
@@ -1179,7 +1294,7 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
     )
   }
   return (
-    <fieldset disabled={busy || saving} className={'rv-settings' + (inactive ? ' rv-off' : '')}>
+    <div className="rv-settings">
       <style>{style}</style>
       <div ref={tipRef} className="class-tooltip" role="tooltip" popover="manual" />
       <div className="rv-settings-frame">
@@ -1191,6 +1306,7 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
                 type="button"
                 aria-pressed={tab === k}
                 className={tab === k ? 'active' : ''}
+                disabled={k !== 'masking' && (busy || saving)}
                 onClick={() => selectTab(k)}
               >
                 {tabs[k]}
@@ -1206,7 +1322,8 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
               setType(value)
               resetPage()
             },
-            iconRevision
+            iconRevision,
+            busy || saving
           )}
         <main
           className="rv-settings-scroll"
@@ -1215,108 +1332,122 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
           aria-label={t('Settings content')}
           data-tab={tab}
         >
-          <div className="rv-list-head">
-            <h1>{tabs[tab]}</h1>
-            {needsEdit && (
-              <button
-                className="rv-edit"
-                type="button"
-                onClick={toggleEditing}
-                disabled={busy || saving}
-              >
-                {editing ? t('Done') : t('Edit')}
-              </button>
-            )}
-            <p className="general-intro">{instructions[tab]}</p>
-          </div>
-          {tab === 'general' && general}
-          {leveling}
-          {filterable && (
-            <div className="toolbar">
-              <input
-                type="search"
-                value={query}
-                placeholder={tab === 'ships' ? t('Find a ship') : t('Find equipment')}
-                aria-label={tab === 'ships' ? t('Find a ship') : t('Find equipment')}
-                onChange={(x) => {
-                  setQuery(x.target.value)
-                  setPage(0)
-                }}
-              />
-              {tab === 'ships' && filterPopup()}
-              {inventory &&
-                box(t('Marked to keep'), selectedOnly, (v) => {
-                  setSelectedOnly(v)
-                  setPage(0)
-                })}
-              {inventory && box(t('Hide locked'), hideLocked, changeHideLocked)}
-            </div>
-          )}
-          {(tab === 'ships' || tab === 'gear') &&
-            !(tab === 'ships' ? data.ownedShips : data.ownedGear) && (
-              <p role="status" className="count">
-                {t('Inventory unavailable. Your selections haven’t changed.')}
-              </p>
-            )}
-          {Boolean(unavailable) && (
-            <p role="status" className="count">
-              {t('Unavailable selections ({count}) are still saved.', { count: unavailable })}
-            </p>
-          )}
-          {filterable && (
-            <p className="count" aria-live="polite">
-              {t(paged.length === 1 ? '{count} result' : '{count} results', {
-                count: paged.length,
-              }) +
-                (tab === 'protection'
-                  ? ' · ' +
-                    t('{selected} / {total} selected', {
-                      selected: UI.protectedList.length - draft.protectedEquipmentExcluded.length,
-                      total: UI.protectedList.length,
-                    })
-                  : '')}
-            </p>
-          )}
-          {filterable && (
-            <div className={tab === 'protection' ? 'protect-rows' : ''}>
-              {paged
-                .slice(activePage * pageSize, (activePage + 1) * pageSize)
-                .map((g) =>
-                  tab === 'rewards' ? row(g) : tab === 'protection' ? protector(g) : ownedRow(g)
+          {tab === 'masking' ? (
+            <MaskingPanel.Settings />
+          ) : (
+            <fieldset
+              disabled={busy || saving}
+              className={'rv-policy-content' + (inactive ? ' rv-policy-off' : '')}
+            >
+              <div className="rv-list-head">
+                <h1>{tabs[tab]}</h1>
+                {needsEdit && (
+                  <button
+                    className="rv-edit"
+                    type="button"
+                    onClick={toggleEditing}
+                    disabled={busy || saving}
+                  >
+                    {editing ? t('Done') : t('Edit')}
+                  </button>
                 )}
-            </div>
-          )}
-          {filterable && !paged.length && (
-            <div className="empty-state">
-              {t('No matches') +
-                ((tab === 'ships' || tab === 'gear') &&
-                hideLocked &&
-                (tab === 'ships' ? data.ownedShips : data.ownedGear)?.some((c) => c.locked === 1)
-                  ? ' · ' + t('Locked items are hidden.')
-                  : '')}
-            </div>
-          )}
-          {filterable && pages > 1 && (
-            <div className="rv-pagebar">
-              <button disabled={activePage === 0} onClick={() => setPage(activePage - 1)}>
-                {t('Previous')}
-              </button>
-              <span className="count">
-                {t('{page} / {pages}', { page: activePage + 1, pages })}
-              </span>
-              <button disabled={activePage + 1 >= pages} onClick={() => setPage(activePage + 1)}>
-                {t('Next')}
-              </button>
-            </div>
+                <p className="general-intro">{instructions[tab]}</p>
+              </div>
+              {tab === 'general' && general}
+              {filterable && (
+                <div className="toolbar">
+                  <input
+                    type="search"
+                    value={query}
+                    placeholder={tab === 'ships' ? t('Find a ship') : t('Find equipment')}
+                    aria-label={tab === 'ships' ? t('Find a ship') : t('Find equipment')}
+                    onChange={(x) => {
+                      setQuery(x.target.value)
+                      setPage(0)
+                    }}
+                  />
+                  {tab === 'ships' && filterPopup()}
+                  {inventory &&
+                    box(t('Marked to keep'), selectedOnly, (v) => {
+                      setSelectedOnly(v)
+                      setPage(0)
+                    })}
+                  {inventory && box(t('Hide locked'), hideLocked, changeHideLocked)}
+                </div>
+              )}
+              {(tab === 'ships' || tab === 'gear') &&
+                !(tab === 'ships' ? data.ownedShips : data.ownedGear) && (
+                  <p role="status" className="count">
+                    {t('Inventory unavailable. Your selections haven’t changed.')}
+                  </p>
+                )}
+              {Boolean(unavailable) && (
+                <p role="status" className="count">
+                  {t('Unavailable selections ({count}) are still saved.', { count: unavailable })}
+                </p>
+              )}
+              {filterable && (
+                <p className="count" aria-live="polite">
+                  {t(paged.length === 1 ? '{count} result' : '{count} results', {
+                    count: paged.length,
+                  }) +
+                    (tab === 'protection'
+                      ? ' · ' +
+                        t('{selected} / {total} selected', {
+                          selected:
+                            UI.protectedList.length - draft.protectedEquipmentExcluded.length,
+                          total: UI.protectedList.length,
+                        })
+                      : '')}
+                </p>
+              )}
+              {filterable && (
+                <div className={tab === 'protection' ? 'protect-rows' : ''}>
+                  {paged
+                    .slice(activePage * pageSize, (activePage + 1) * pageSize)
+                    .map((g) =>
+                      tab === 'rewards' ? row(g) : tab === 'protection' ? protector(g) : ownedRow(g)
+                    )}
+                </div>
+              )}
+              {filterable && !paged.length && (
+                <div className="empty-state">
+                  {t('No matches') +
+                    ((tab === 'ships' || tab === 'gear') &&
+                    hideLocked &&
+                    (tab === 'ships' ? data.ownedShips : data.ownedGear)?.some(
+                      (c) => c.locked === 1
+                    )
+                      ? ' · ' + t('Locked items are hidden.')
+                      : '')}
+                </div>
+              )}
+              {filterable && pages > 1 && (
+                <div className="rv-pagebar">
+                  <button disabled={activePage === 0} onClick={() => setPage(activePage - 1)}>
+                    {t('Previous')}
+                  </button>
+                  <span className="count">
+                    {t('{page} / {pages}', { page: activePage + 1, pages })}
+                  </span>
+                  <button
+                    disabled={activePage + 1 >= pages}
+                    onClick={() => setPage(activePage + 1)}
+                  >
+                    {t('Next')}
+                  </button>
+                </div>
+              )}
+            </fieldset>
           )}
         </main>
-        {(!locked || message) && (
+        {tab !== 'masking' && (!locked || message) && (
           <div className="savebar">
             <output role="status">
               {t(message) ||
                 (!inactive
                   ? t('Changes save automatically.') +
-                    (['protection', 'leveling'].includes(tab)
+                    (tab === 'protection'
                       ? ''
                       : ' ' + t('Press Enter or click outside the field to save a number.'))
                   : '')}
@@ -1333,7 +1464,7 @@ function PolicyPanel({ busy, armed = false, inactive = false, member, canSave, o
           </div>
         )}
       </div>
-    </fieldset>
+    </div>
   )
 }
 class SelectorBoundary extends React.Component {

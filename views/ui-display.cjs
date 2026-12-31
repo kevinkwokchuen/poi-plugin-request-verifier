@@ -61,7 +61,6 @@ function overlay(rows, updates) {
     const details = r.details.map((d) => ({ ...d }))
     if (r.forms) {
       if (u.mapDrop) mergeRoute(details, 'Map drop', u.mapDrop)
-      if (u.limitedDrop) mergeRoute(details, 'Limited drop', u.limitedDrop)
     } else equipmentRoutes(details, u)
     const added = u.formsAdd
     if (added !== undefined) {

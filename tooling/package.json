@@ -5,7 +5,8 @@
     "build": "node build.cjs",
     "format": "node format.cjs --write",
     "check": "node format.cjs",
-    "lint": "cd .. && eslint --max-warnings 0 ."
+    "lint": "cd .. && eslint --max-warnings 0 .",
+    "test:drop-locations": "node drop-locations.test.cjs"
   },
   "devDependencies": {
     "eslint": "9.39.1",

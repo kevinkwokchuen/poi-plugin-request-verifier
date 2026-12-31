@@ -25,33 +25,39 @@ Request Verifier is a poi plugin that checks supported game requests before they
 - **Fleet operations / 舰队行动**
   - Heavy damage warnings before departure and advancement; fuel and ammunition warnings before sortie and expedition.
   - 出击、进击前的大破提醒，以及出击和远征前的补给提醒。
+  - Optional expedition requirements, Great Success estimates and additional sortie checks.
+  - 可选的远征条件、大成功及额外出击检查。
 - **Ships and equipment / 舰娘与装备**
   - Configurable keep lists, last-copy protection, investment and modernization material warnings.
   - 自定舰娘和装备保留名单、最后一艘或一件提醒，以及舰娘等级、改修装备和特殊素材舰提醒。
 - **Rare equipment and farming / 稀有装备与养殖**
   - See acquisition notes and reserve ships for selected equipment remodel targets.
   - 查看装备获取途径，设置需要保留的养殖舰数量和改造目标。
-- **Leveling and consumables / 练级与消耗品**
-  - Formation and retreat restrictions on supported routes, and warnings before using selected consumables.
-  - 在支持的练级点设置阵型和撤退限制，并可为特定消耗品开启使用提醒。
+- **Sortie Masking and consumables / 出击按钮遮罩与消耗品**
+  - Set formation masks on 8 maps. Retreat only masks Advance at 5-2 C and 7-5 A. Masking is independent of request checks. RV can also warn before using selected consumables.
+  - 在 8 个海域设置阵型遮罩。“只能撤退”仅在 5-2 C 和 7-5 A 遮罩进击按钮。遮罩独立于请求检查。防误操作还可在使用特定消耗品前提醒你。
 
 ## Install / 安装
 
 **English**
 
 1. Open **Settings → Plugins** in poi.
-2. Under **Install directly from npm**, enter `poi-plugin-request-verifier`, install and enable it.
+2. Under **Install directly from npm**, enter `poi-plugin-request-verifier@beta` for the beta or `poi-plugin-request-verifier` for stable. Install and enable the plugin.
 3. Open **Request Verifier** in the main window and turn on **Verifier**. It is off by default on first installation. Select your warnings in **General**.
 
 **简体中文**
 
 1. 打开 poi 的 **设置 → 扩展程序**。
-2. 在 **直接从 npm 服务器安装** 中输入 `poi-plugin-request-verifier`，安装并启用插件。
+2. 在 **直接从 npm 服务器安装** 中输入 `poi-plugin-request-verifier@beta`（预发布版）或 `poi-plugin-request-verifier`（稳定版），安装并启用插件。
 3. 在 poi 主界面找到**防误操作**，打开开关（首次安装默认关闭），在**常规**中设置所需提醒。
 
 **On** does not guarantee that requests are being monitored. Check the status beside the switch. If protection is unavailable or data cannot be verified, check the game yourself before continuing.
 
 开关显示**开启**时，还需查看旁边的状态，确认插件是否正在监控游戏请求。如果防护暂时不可用或数据无法确认，请先自行检查游戏内的实际情况，再决定是否继续。
+
+After installing or updating during gameplay, a status-bar notice may indicate that data is insufficient to verify an action. The action may proceed without confirmation; return to port to restore protection.
+
+游戏中安装或更新插件后，如状态栏提示资料不足，本次操作可能不经确认直接继续。请返回母港以恢复防护。
 
 The interface follows poi's language setting.
 

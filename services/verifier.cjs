@@ -9,15 +9,19 @@ const { store } = require('views/create-store')
 const { randomUUID } = require('node:crypto')
 const { contextOk, uniqueView, selectView, findFrame } = require('./host-check.cjs')
 const requestInterceptor = require('../bridge/request-interceptor.cjs')
-const installMask = require('../bridge/leveling-mask.cjs')
+const { createMasking } = require('./masking.cjs')
+const maskingSettings = require('../settings/masking-settings.cjs')
 const cancelMessage = 'Request canceled. The cat error screen is expected. Please reload the game.'
+const initializationWarning =
+  'Insufficient data to verify this action. Please return to port to restore protection.'
 const protectionLost =
   'Request Verifier is on, but protection is unavailable. Game actions may go through without a warning.'
 const { createFleet, targets, PORT, account } = require('./fleet.cjs')
 const { createOverlay } = require('../views/warning-overlay.cjs')
 const { presentation } = require('../views/warning-model.cjs')
-const { decodeFields } = require('../bridge/request-interpreter.cjs')
-const { GEAR, readPaths } = require('./runtime-state.cjs')
+const { decodeFields, ADVANCE } = require('../bridge/request-interpreter.cjs')
+const { GEAR, readPaths, passiveAdvanceRead } = require('./runtime-state.cjs')
+const { createWarningEvidenceTrace } = require('./warning-evidence-diagnostic.cjs')
 const now = () => performance.timeOrigin + performance.now()
 const { selectDisplay, publish } = require('../state/display.cjs')
 // Local developer-console diagnostics: bounded codes only. Never print a
@@ -33,8 +37,8 @@ const diagnosticReasons = new Set([
   'ACCOUNT_CHANGED',
   'INVENTORY_REFRESH_UNVERIFIED',
   'INVALID_WARNING_STATE',
+  'WARNING_ASSESSED',
   'USER_CANCEL',
-  'LEVELING_RETREAT',
   'CONTEXT',
   'REFRESH',
   'IDENTITY',
@@ -49,6 +53,7 @@ const diagnosticReasons = new Set([
   'INVALID_REQUEST',
   'ADVANCE_REFRESH_TIMEOUT',
   'ADVANCE_REFRESH_UNVERIFIED',
+  'INITIALIZATION_DATA_UNAVAILABLE',
   'CONFIRMATION_TIMEOUT',
   'HANDOFF_TIMEOUT',
   'CHANGED',
@@ -70,13 +75,36 @@ const diagnosticRefreshes = new Set([
   'NAVIGATION_READ',
   'NONE',
 ])
-function diagnose(reason, action, refresh) {
+const diagnosticRules = new Set(require('../engine/criteria.cjs').registry.map((rule) => rule.id))
+const diagnosticAssessmentStatuses = new Set(['KNOWN_RISK', 'UNKNOWN'])
+function diagnose(reason, action, refresh, assessment, evidenceContext) {
   try {
     const code = diagnosticReasons.has(reason) ? reason : 'ASSESSMENT_ERROR'
     const target = Object.values(targets).includes(action) ? action : 'UNKNOWN'
     const value = typeof refresh === 'function' ? refresh() : refresh
     const read = diagnosticRefreshes.has(value) ? value : 'NONE'
-    console.warn(`[Request Verifier] reason=${code} action=${target} refresh=${read}`)
+    const status = diagnosticAssessmentStatuses.has(assessment?.status)
+      ? assessment.status
+      : 'UNCLASSIFIED'
+    const checks = Array.isArray(assessment?.presentationNotices)
+      ? [
+          ...new Set(
+            assessment.presentationNotices
+              .filter(
+                (n) => diagnosticRules.has(n?.ruleId) && diagnosticAssessmentStatuses.has(n.status)
+              )
+              .map((n) => n.ruleId + ':' + n.status)
+          ),
+        ].slice(0, 24)
+      : []
+    const suffix =
+      code === 'WARNING_ASSESSED'
+        ? ' assessment=' + status + ' rules=' + (checks.join(',') || 'UNCLASSIFIED')
+        : ''
+    const context = typeof evidenceContext === 'function' ? ' ' + evidenceContext() : ''
+    console.warn(
+      `[Request Verifier] reason=${code} action=${target} refresh=${read}${suffix}${context}`
+    )
   } catch {} // Diagnostics must never affect gameplay or protection.
 }
 let stopLanguage,
@@ -92,6 +120,7 @@ const {
 let saveTimer = null,
   unsaved = null
 let loaded = false,
+  loadId = 0,
   current = null,
   blocked = false,
   saving = false,
@@ -100,6 +129,9 @@ let loaded = false,
   status = 'Verifier off'
 const available = () =>
   loaded && contextOk(window, process, require('node:path').dirname(__dirname), store, config)
+let masking,
+  maskingRevision = 0
+const maskingConfig = () => maskingSettings.read(config, account(store.getState()))
 const readPolicy = () => {
   try {
     return policy.read(config, account(store.getState()))
@@ -138,13 +170,6 @@ function refresh(s) {
   if (s.lost && !c?.ready) return show(protectionLost)
   if (!c?.ready) return show(s.message || 'On · Waiting for the game')
   const settings = readPolicy()
-  const rule = settings && !invalid && !c.unresolved && !c.hold ? c.fleet.leveling(settings) : null
-  const displayRule = rule?.retreat ? { ...rule, retreatText: t('Retreat only') } : rule
-  const mask = JSON.stringify(displayRule)
-  if ((c.mask ?? 'null') !== mask) {
-    c.mask = mask
-    send(c, 'leveling', displayRule)
-  }
   if (invalid || !settings)
     return show('On · Game requests will be canceled. Check your saved settings.')
   if (c.unresolved)
@@ -152,17 +177,6 @@ function refresh(s) {
   if (c.hold?.waiting) return show('On · Waiting for game data to verify equipment')
   if (c.hold) return show('On · Check the warning on the game screen')
   if (c.fleet.refitting()) return show('On · Updating ship data')
-  if (rule?.retreat)
-    return show(() =>
-      t('On · Leveling at {node}. Advance is blocked. Choose Retreat.', { node: rule.retreat })
-    )
-  if (rule?.allowed)
-    return show(() =>
-      t('On · {map} {node}. Check your formation if the screen changes.', {
-        map: rule.map,
-        node: rule.node,
-      })
-    )
   const sortie = c.fleet.sortieStatus(
     settings.SORT01,
     settings.skipTaiha22B,
@@ -180,7 +194,7 @@ function call(c, cmd, arg = null) {
   const args = [cmd, c.run, c.origin, cmd === 'start' ? targets : null, arg].map((x) =>
     JSON.stringify(x)
   )
-  if (cmd === 'start') args.push(decodeFields.toString(), installMask.toString())
+  if (cmd === 'start') args.push(decodeFields.toString(), 'null', JSON.stringify(c.initializing))
   return c.frame.executeJavaScript(
     '(' + requestInterceptor.toString() + ')(' + args.join(',') + ')'
   )
@@ -229,7 +243,7 @@ function fault(c) {
   diagnose('CONNECTION_FAULT', c.hold?.action?.action)
   const s = current
   reportLoss(s)
-  disconnect(s, protectionLost)
+  disconnect(s, protectionLost, 'CONNECTION_FAULT')
   schedule(s, c)
 }
 // A long-pending wait command cannot detect a replaced client on an idle page.
@@ -283,10 +297,22 @@ function cancel(c, reason = 'CONTEXT_CHANGED') {
   send(c, 'cancel', { id })
   refresh(current)
 }
-function interrupt(c) {
+// Retain only a previously paired expedition projection. Never preserve a
+// pending decision, a request, route evidence or general inventory authority.
+function checkpoint(c) {
+  try {
+    if (live(c) && !c.hold && !c.unresolved) return c.fleet.checkpoint()
+  } catch {} // Recovery is optional. Never prevent the ordinary reset.
+  return null
+}
+function interrupt(c, reason) {
+  const saved = ['NETWORK_ERROR', 'INVALID_RESULT'].includes(reason) ? checkpoint(c) : null
+  c.initializing = false
   if (current) current.generation = (current.generation || 0) + 1
   cancel(c, 'CONTEXT_RESET')
   c.fleet.reset()
+  if (saved) c.fleet.resume(saved)
+  c.warningEvidence.reset(now(), reason)
   c.unresolved = false
   send(c, 'reset')
   refresh(current)
@@ -301,10 +327,15 @@ function decide(c, h, allow) {
       saving ||
       invalid ||
       policy.stamp(config, c.fleet.account()) !== h.policy ||
-      c.fleet.assess(h.action, readPolicy()).stamp !== h.stamp
+      c.fleet.assess(h.action, readPolicy(), c.initializing).stamp !== h.stamp ||
+      (h.initialization && !c.initializing)
     )
       return cancel(c)
     c.fleet.retire(h.action)
+    if (h.initialization) {
+      diagnose('INITIALIZATION_DATA_UNAVAILABLE', h.action.action)
+      warn(initializationWarning)
+    }
     closePrompt(c)
     send(c, 'allow', { id: h.id })
     refresh(current)
@@ -326,23 +357,41 @@ function hold(c, { id, fields: action }) {
         return refresh(current)
       }
     }
-    const { state, verdict, stamp } = c.fleet.assess(action, p)
-    if (verdict.kind === 'retreat') {
-      diagnose('LEVELING_RETREAT', action.action)
-      c.retiredLevel = { id, node: verdict.node }
-      send(c, 'cancel', { id })
-      return
-    }
+    const { state, verdict, stamp } = c.fleet.assess(action, p, c.initializing)
     const h = (c.hold = { state, action, id, stamp, policy: JSON.stringify(p), until: Infinity })
     if (verdict.kind === 'allow') return decide(c, h, true)
+    // Only missing evidence in the first authenticated attachment qualifies.
+    // Positive findings, invalid requests and operational faults retain their existing handling.
+    if (
+      c.initializing &&
+      verdict.kind === 'confirm' &&
+      verdict.status === 'UNKNOWN' &&
+      verdict.severe.length === 0 &&
+      !verdict.initializationRisk &&
+      !verdict.presentationNotices?.some((n) =>
+        ['ITEM_USE', 'ITEM_GOAL', 'ITEM_RIBBON'].includes(n.ruleId)
+      )
+    ) {
+      h.initialization = true
+      return decide(c, h, true)
+    }
     if (verdict.kind !== 'confirm') throw Error('INVALID')
     const model = presentation(verdict, action, state, p)
     if (!model) throw Error('PRESENTATION')
+    diagnose(
+      'WARNING_ASSESSED',
+      action.action,
+      () => c.fleet.diagnosticRefresh(),
+      verdict,
+      () => c.warningEvidence.describe(state, c.initializing, now())
+    )
     h.until = c.overlay.sync(c.view, c.run, [id, { model }], (run, n, choice) => {
       if (run === c.run && n === id) decide(c, h, choice)
     })
-    if (!Number.isFinite(h.until)) throw Error('PRESENTATION')
-    send(c, 'shown', { id, until: h.until })
+    const remaining = h.until - now()
+    if (!Number.isFinite(remaining) || remaining <= 0 || remaining > 30000)
+      throw Error('PRESENTATION')
+    send(c, 'shown', { id, remaining })
     c.timer = setTimeout(() => {
       if (c.hold === h) cancel(c, 'CONFIRMATION_TIMEOUT')
     }, Math.max(0, h.until - now()))
@@ -379,15 +428,7 @@ async function watch(c) {
           if (event.reason !== 'cancel') diagnose(event.reason, event.action, event.refresh)
           if (event.id === c.hold?.id) closePrompt(c)
           refresh(current)
-          if (c.retiredLevel?.id === event.id) {
-            warn(
-              t(
-                'Leveling at {node}. Advance blocked. Reload the game if the cat error screen appears.',
-                { node: c.retiredLevel.node }
-              )
-            )
-            c.retiredLevel = null
-          } else warn(cancelMessage)
+          warn(cancelMessage)
           break
         case 'unresolved':
           diagnose('PREVIOUS_RESULT_MISSING')
@@ -406,7 +447,7 @@ async function watch(c) {
           refresh(current)
           break
         case 'reset':
-          interrupt(c)
+          interrupt(c, 'QUEUE_OVERFLOW')
           warn(cancelMessage)
           break
         case 'stop':
@@ -422,8 +463,10 @@ async function watch(c) {
   }
 }
 function accountChanged(c) {
+  c.initializing = false
   cancel(c, 'ACCOUNT_CHANGED')
   c.fleet.observe()
+  c.warningEvidence.reset(now(), 'ACCOUNT_CHANGED')
   c.unresolved = false
   current.generation = (current.generation || 0) + 1
   send(c, 'reset')
@@ -432,6 +475,7 @@ function accountChanged(c) {
 function onEvent(kind, event) {
   const c = current?.conn,
     d = event?.detail
+  if (!c?.ready && current) current.handover = null
   if (!c && current?.verified && !current.navigating) void reconcile(current)
   if (
     !c?.ready ||
@@ -444,16 +488,31 @@ function onEvent(kind, event) {
     if (!valid(c)) return fault(c)
     if (c.fleet.account() !== account(store.getState())) accountChanged(c)
     const delayed = c.hold?.waiting ? c.hold : null
+    const advance =
+      c.hold?.action?.action === ADVANCE && !delayed && passiveAdvanceRead(d.path) ? c.hold : null
     if (
       c.hold &&
+      !advance &&
       (!delayed || kind !== 'response' || (d.path !== GEAR && !readPaths.includes(d.path)))
     )
       cancel(c, 'GAME_EVENT_CHANGED')
-    const matched = c.fleet.ingest(kind, d)
+    const matched = c.fleet.ingest(kind, d, c.initializing && !current.lastReset)
+    c.warningEvidence.record(kind, d.path, matched, now())
+    // Keep the original deadline. A passive notification cannot grant consent
+    // or replace the final recheck in decide().
+    if (
+      advance &&
+      c.hold === advance &&
+      ((kind === 'response' && !matched) ||
+        policy.stamp(config, c.fleet.account()) !== advance.policy ||
+        c.fleet.assess(advance.action, readPolicy(), c.initializing).stamp !== advance.stamp)
+    )
+      cancel(c, 'STATE_CHANGED')
     if (kind === 'response') {
       if (matched) reconcileCopies(c, d.path)
       c.lastResponse = now()
       const confirmed = matched && (d.path === PORT || Object.hasOwn(targets, d.path))
+      if (matched && d.path === PORT) c.initializing = false
       if (confirmed) c.unresolved = false
       // Complete the exact exchange tracked by the bridge, including unfamiliar
       // path shapes. Only diagnostics need endpoint redaction.
@@ -461,6 +520,7 @@ function onEvent(kind, event) {
         path: d.path,
         at: c.lastResponse,
         confirmed,
+        initializing: c.initializing,
         port: matched && d.path === PORT,
         inventory: matched && d.path === GEAR,
         deckReady: d.path === '/kcsapi/api_get_member/ship_deck' && c.fleet.deckReady(),
@@ -490,7 +550,7 @@ function onEvent(kind, event) {
     }
     refresh(current)
   } catch {
-    interrupt(c)
+    interrupt(c, 'EVENT_ERROR')
   }
 }
 function cancelRetry(s) {
@@ -532,10 +592,18 @@ async function ownershipCommand(c, cmd) {
     clearTimeout(timer)
   }
 }
-function disconnect(s, message) {
+function disconnect(s, message, reason = 'ATTACH_FAILED') {
   if (!s) return
   cancelRetry(s)
   const c = s.conn
+  s.handover = null
+  if (c) {
+    s.lastReset = { at: now(), reason }
+    if (reason === 'CONNECTION_FAULT' || reason === 'FRAME_CHANGED') {
+      const saved = checkpoint(c)
+      if (saved) s.handover = { saved, view: c.view, origin: c.origin }
+    }
+  }
   s.conn = null
   s.message = message
   if (c) {
@@ -580,10 +648,19 @@ function schedule(s, target) {
     s.tries >= 10 ? 5000 : 250
   )
 }
+// An explicit reset can supersede a frame loss before registration finishes.
+// Update the pending trace as well as the next connection's diagnostic seed.
+// Binding the first view is not a reset.
+function recordGapReset(s, reason) {
+  if (!s.attached) return
+  const at = now()
+  s.lastReset = { at, reason }
+  s.conn?.warningEvidence.reset(at, reason)
+}
 function bindView(s, view) {
   if (s.view === view) return
   clear(s.viewListeners)
-  disconnect(s, 'On · Waiting for the game')
+  disconnect(s, 'On · Waiting for the game', 'VIEW_CHANGED')
   s.view = view
   if (!view) return
   for (const name of ['did-start-navigation', 'render-process-gone', 'destroyed', 'close']) {
@@ -598,7 +675,14 @@ function bindView(s, view) {
         return
       s.tries = 0
       s.navigating = true
-      disconnect(s, 'On · Waiting for the game to return')
+      const cause = {
+        'did-start-navigation': 'NAVIGATION',
+        'render-process-gone': 'RENDERER_GONE',
+        destroyed: 'DESTROYED',
+        close: 'CLOSED',
+      }
+      if (!s.conn) recordGapReset(s, cause[name])
+      disconnect(s, 'On · Waiting for the game to return', cause[name])
     })
   }
   for (const name of [
@@ -620,7 +704,7 @@ async function reconcile(s) {
   if (s !== current || !s.verified || blocked) return
   if (!available()) {
     reportLoss(s)
-    disconnect(s, 'Protection unavailable. Reload poi.')
+    disconnect(s, 'Protection unavailable. Reload poi.', 'HOST_UNAVAILABLE')
     return
   }
   let attempt
@@ -636,7 +720,7 @@ async function reconcile(s) {
       s.tries = 0
     }
     if (s.conn && s.conn.frame === found?.frame && s.conn.origin === found.origin) return
-    if (s.conn) disconnect(s, 'On · Waiting for the game screen to reload')
+    if (s.conn) disconnect(s, 'On · Waiting for the game screen to reload', 'FRAME_CHANGED')
     if (!found) {
       refresh(s)
       schedule(s)
@@ -661,6 +745,12 @@ async function reconcile(s) {
       ...found,
       view,
       run: randomUUID(),
+      warningEvidence: createWarningEvidenceTrace(now(), s.since, s.lastReset),
+      initializing:
+        !s.attached &&
+        !s.lost &&
+        !!s.activationAccount &&
+        s.activationAccount === account(store.getState()),
       fleet: createFleet(
         store,
         (path) => {
@@ -684,6 +774,7 @@ async function reconcile(s) {
       lastResponse: -1,
     })
     attempt = c
+    s.attached = true
     c.started = true
     c.registration = ownershipCommand(c, 'start')
     const result = await c.registration
@@ -691,6 +782,8 @@ async function reconcile(s) {
     if (result !== 'READY') {
       c.started = result === 'FAULT'
       s.conn = null
+      s.handover = null
+      s.lastReset = { at: now(), reason: 'ATTACH_FAILED' }
       reportLoss(s)
       s.message = protectionLost
       if (result === 'BUSY' || result === 'FAULT') {
@@ -700,6 +793,9 @@ async function reconcile(s) {
       } else schedule(s, c)
       return refresh(s)
     }
+    const carry = s.handover
+    s.handover = null
+    if (carry && carry.view === view && carry.origin === c.origin) c.fleet.resume(carry.saved)
     c.ready = true
     if (!valid(c)) return fault(c)
     cancelRetry(s)
@@ -770,8 +866,18 @@ function off() {
   show(blocked ? 'Reload poi before turning the verifier back on.' : 'Verifier off')
 }
 async function start() {
-  if (!canStart()) return
-  const s = (current = { listeners: [], viewListeners: [], tries: 0, verified: false })
+  const id = loadId
+  if (!canStart() || !loaded || id !== loadId) return
+  const activationAccount = account(store.getState())
+  if (!loaded || id !== loadId) return
+  const s = (current = {
+    since: now(),
+    listeners: [],
+    viewListeners: [],
+    tries: 0,
+    verified: false,
+    activationAccount,
+  })
   show('On · Checking poi')
   try {
     if (!available()) throw Error()
@@ -780,9 +886,16 @@ async function start() {
     listen(s.listeners, window, 'unload', off)
     for (const kind of ['request', 'response'])
       listen(s.listeners, window, 'game.' + kind, (e) => onEvent(kind, e))
-    for (const type of ['game.start', 'network.error', 'network.invalid.result'])
+    const causes = {
+      'game.start': 'GAME_START',
+      'network.error': 'NETWORK_ERROR',
+      'network.invalid.result': 'INVALID_RESULT',
+    }
+    for (const type of Object.keys(causes))
       listen(s.listeners, window, type, () => {
-        if (s.conn?.ready) interrupt(s.conn)
+        s.handover = null
+        if (s.conn?.ready) interrupt(s.conn, causes[type])
+        else recordGapReset(s, causes[type])
         if (type === 'game.start') {
           s.navigating = false
           cancelRetry(s)
@@ -791,9 +904,12 @@ async function start() {
       })
     const unsubscribe = store.subscribe(() => {
       if (current !== s || publishing) return
+      // Any unobserved store activity during a connection gap disqualifies
+      // the handover, even if an earlier dictionary later reappears.
+      if (!s.conn?.ready) s.handover = null
       if (!available()) {
         reportLoss(s)
-        disconnect(s, 'Protection unavailable. Reload poi.')
+        disconnect(s, 'Protection unavailable. Reload poi.', 'HOST_UNAVAILABLE')
         return
       }
       const c = s.conn
@@ -819,7 +935,10 @@ async function start() {
           if (c.hold?.waiting) {
             if (c.fleet.dismantleSelection(c.hold.action) !== c.hold.waiting)
               cancel(c, 'STATE_CHANGED')
-          } else if (c.hold && c.fleet.assess(c.hold.action, readPolicy()).stamp !== c.hold.stamp)
+          } else if (
+            c.hold &&
+            c.fleet.assess(c.hold.action, readPolicy(), c.initializing).stamp !== c.hold.stamp
+          )
             cancel(c, 'STATE_CHANGED')
           refresh(s)
         }
@@ -914,7 +1033,7 @@ function displayState() {
   const display = !supported
     ? t('Unavailable in this environment')
     : saving
-    ? t('Checking saved settings.')
+    ? t('Checking saved settings…')
     : recovering
     ? t('Check saved settings')
     : status === 'Verifier off'
@@ -931,6 +1050,9 @@ function displayState() {
     unsaved,
     generation: current?.generation ?? 0,
     connected: Boolean(current?.conn?.ready),
+    maskingEnabled: maskingConfig()?.enabled === true,
+    maskingRevision,
+    maskingStatus: masking?.status() ?? 'Off',
     language: L.language(),
   }
 }
@@ -968,6 +1090,20 @@ function Panel() {
     session?.conn === c &&
     available() &&
     member === account(store.getState())
+  const owner = masking
+  async function saveMasking(operation, edit = false) {
+    if (!owner || owner !== masking) return false
+    if (!available() || owner !== masking) return false
+    const pending = operation()
+    if (owner === masking) owner.sync(edit)
+    const ok = await pending
+    if (owner !== masking) return false
+    maskingRevision++
+    owner.sync()
+    if (owner !== masking) return false
+    show(status)
+    return owner === masking && ok
+  }
   return renderPanel({
     checked,
     canArm,
@@ -982,6 +1118,12 @@ function Panel() {
     member,
     canSave: () => editorCurrent() && !saving && !cleaning && available(),
     onSave: (draft) => (editorCurrent() ? savePolicy(draft, member) : 'BUSY'),
+    masking: maskingConfig(),
+    maskingStatus: t(masking?.status() ?? 'Off'),
+    maskingRetry: maskingSettings.canRetry(config),
+    onMaskRetry: () => saveMasking(() => maskingSettings.retry(config)),
+    onMaskSave: (value) =>
+      saveMasking(() => maskingSettings.write(config, value), value?.enabled === true),
     onToggle: () => {
       if (session === current) toggle()
     },
@@ -990,25 +1132,56 @@ function Panel() {
 exports.pluginDidLoad = () => {
   if (loaded || window.isMain !== true) return
   loaded = true
-  stopLanguage = L.listen(() => show(status))
+  // A host callback can unload and start a successor within this same stack.
+  const id = ++loadId
+  const active = () => loaded && id === loadId
+  const unsubscribe = L.listen(() => show(status))
+  if (!active()) return unsubscribe?.()
+  stopLanguage = unsubscribe
   show(status)
-  if (!available()) return
+  if (!active()) return
+  if (!available() || !active()) return
   policy.migrate(config)
+  if (!active()) return
+  const member = account(store.getState())
+  if (!active()) return
+  maskingSettings.migrate(config, member)
+  if (!active()) return
+  masking = createMasking({
+    win: window,
+    store,
+    available,
+    read: () => (active() ? maskingConfig() : null),
+    onStatus: () => show(status),
+    translate: t,
+  })
+  masking.sync()
+  if (!active()) return
   migratePreference(config, enabledKey, previousEnabled)
+  if (!active()) return
   migratePreference(config, hideLockedKey, previousHideLocked)
+  if (!active()) return
   let enabled
   try {
     enabled = readPreference(config, enabledKey, previousEnabled, false)
   } catch {}
+  if (!active()) return
   show(status)
+  if (!active()) return
   if (enabled === true) {
-    if (canStart()) void start()
+    const ready = canStart()
+    if (!active()) return
+    if (ready) void start()
     else warn('Request Verifier is set to On but couldn’t start. Check your settings.')
   } else if (enabled !== false) {
     warn('Couldn’t read the saved setting. Request Verifier is off.')
   }
 }
 exports.pluginWillUnload = () => {
+  maskingSettings.retire(config)
+  const owner = masking
+  masking = null
+  owner?.close()
   loaded = false
   stopLanguage?.()
   stopLanguage = null
