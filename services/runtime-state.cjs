@@ -4,6 +4,7 @@ const fleet = require('../engine/projection.cjs'),
   asset = require('../engine/asset-projection.cjs'),
   masterProjection = require('../engine/master-data.cjs')
 const updates = require('./inventory-update.cjs')
+const airBase = require('./air-base-readiness.cjs')
 const delta = require('./runtime-delta.cjs'),
   extra = require('./runtime-evidence.cjs')
 const PORT = '/kcsapi/api_port/port',
@@ -57,6 +58,17 @@ const routine = new Set([
 ])
 // Startup settings reset Poi's sortie reducer; the incentive exchange has
 // no dedicated reducer. Retain conservative fallback and event invalidation.
+// Observed by owner, but response authority has not been established.
+// Keep the unrecognized mutation fallback and event invalidation for all
+// these paths. Only the fleet monitor can retain unchanged readiness across
+// the two matched air-base exchanges.
+const observedEndpoints = new Set([
+  airBase.MOVE,
+  airBase.PLANE,
+  '/kcsapi/api_req_hensei/preset_register',
+  '/kcsapi/api_req_mission/return_instruction',
+  '/kcsapi/api_req_member/set_flagship_position',
+])
 const startupPaths = new Set([
   '/kcsapi/api_start2/get_option_setting',
   '/kcsapi/api_req_member/get_incentive',
@@ -112,6 +124,39 @@ function createRuntimeState({ clock = () => performance.now() } = {}) {
   // An attachment contradiction is not resolved by a repeated dictionary
   // populated from the same incomplete list, or by an unmatched PORT.
   let attachmentConflict = false
+  // A matched port can corroborate attached items even if no complete list
+  // was observed. Never expose these checks as inventory or renew its age.
+  let slotChecks = null
+  function captureSlots(info) {
+    const known = new Map(homeGear?.rows.map((row) => [row.id, row.master]))
+    const checks = new Map()
+    for (const ship of port.ships) {
+      if (!Array.isArray(ship.slots)) continue
+      for (const [index, id] of [...ship.slots, ship.ex].entries()) {
+        if (!asset.positive(id)) continue
+        const item = info.equips?.[id]
+        if (checks.has(id)) checks.set(id, 'DUPLICATE')
+        else if (item?.api_id !== id || !asset.positive(item.api_slotitem_id))
+          checks.set(id, 'MISSING_ITEM')
+        else if (known.has(id) && known.get(id) !== item.api_slotitem_id)
+          checks.set(id, 'ITEM_CONFLICT')
+        else
+          checks.set(id, {
+            ship: ship.id,
+            index: index === ship.slots.length ? -1 : index,
+            master: item.api_slotitem_id,
+          })
+      }
+    }
+    return checks
+  }
+  function checkSlot(id, ship, master) {
+    if (attachmentConflict || gearQuarantined || gearDebt || gearRead) return 'QUARANTINED'
+    const seen = slotChecks?.get(id)
+    if (!seen) return 'NO_SNAPSHOT'
+    if (typeof seen === 'string') return seen
+    return seen.ship === ship && seen.master === master ? 'PORT_ITEMS' : 'ITEM_CONFLICT'
+  }
   function retireConflictingGear() {
     attachmentConflict = true
     gearQuarantined = true
@@ -185,6 +230,110 @@ function createRuntimeState({ clock = () => performance.now() } = {}) {
   // decide a request. A matched PORT must validate Poi's current copies,
   // their masters and all normal and expansion slots.
   let homeGear = null
+  // Expedition-only projection. A full exchange can support recovery. A
+  // corroborated activation port is confined to the current monitoring session.
+  let expeditionList = null
+  // One in-memory handover, scoped to optional expedition checks. Keep the
+  // original paired rows and time, never an inventory created from Poi alone.
+  let recovery = null
+  function attachments(ships) {
+    return ships?.map((s) => [s.id, s.master, s.slotnum, s.slots, s.ex])
+  }
+  function confirmExpeditionPort(state) {
+    // First matched port after enabling RV on a logged-in account. The
+    // fleet requires the same Poi dictionary through this first port.
+    // Never grant inventory, retirement or connection handover authority.
+    if (
+      gear?.stockOnly &&
+      !expeditionList &&
+      fullPorts === 1 &&
+      stable(state) &&
+      !gearDebt &&
+      !gearQuarantined &&
+      !attachmentConflict &&
+      corroboratedGear(state, gear.rows)
+    )
+      expeditionList = gear
+  }
+  function checkpoint(state) {
+    if (
+      !expeditionList ||
+      expeditionList.stockOnly ||
+      !master ||
+      pending ||
+      companion ||
+      navigation.size ||
+      !stable(state) ||
+      !fresh(port) ||
+      !fresh(expeditionList) ||
+      !['PAIRED', 'REVALIDATED'].includes(expeditionGear(state)) ||
+      !same(master, masterProjection.inspectStore(state)?.data) ||
+      !corroboratedGear(state, expeditionList.rows)
+    )
+      return null
+    return {
+      member,
+      master,
+      list: expeditionList,
+      interrupted: clock(),
+      slots: attachments(port.ships),
+    }
+  }
+  function resume(saved) {
+    if (!member && !port && !pending && !gearDebt && !gearQuarantined && !attachmentConflict)
+      recovery = saved && { ...saved, confirmed: false }
+  }
+  function checkRecovery(state, inventory, masters, ships) {
+    if (!recovery) return
+    const r = recovery,
+      now = clock()
+    if (
+      blocked ||
+      desync ||
+      gearDebt ||
+      gearRead ||
+      gearQuarantined ||
+      attachmentConflict ||
+      r.member !== id(state?.info?.basic?.api_member_id) ||
+      !fresh(r.list, now) ||
+      now < r.interrupted ||
+      (!r.confirmed && now - r.interrupted > 120000) ||
+      !same(r.master, masters) ||
+      !same(r.list.rows, inventory) ||
+      !same(r.slots, attachments(asset.projectShipFacts(ships)))
+    )
+      recovery = null
+  }
+  function recoveredRows(state) {
+    if (
+      !recovery?.confirmed ||
+      !stable(state) ||
+      recovery.member !== member ||
+      !fresh(port) ||
+      !fresh(recovery.list) ||
+      gearDebt ||
+      gearQuarantined ||
+      attachmentConflict ||
+      !corroboratedGear(state, recovery.list.rows)
+    )
+      return null
+    return recovery.list.rows
+  }
+  function expeditionGear(state) {
+    if (gearRead || gearDebt || gearQuarantined || attachmentConflict) return 'QUARANTINED'
+    if (recoveredRows(state)) return 'RECOVERED'
+    if (!member || blocked || desync || !port || port.refit || !gear) return 'UNAVAILABLE'
+    if (!gear.stockOnly) return 'PAIRED'
+    if (
+      !expeditionList ||
+      member !== id(state?.info?.basic?.api_member_id) ||
+      !fresh(expeditionList) ||
+      !same(expeditionList.rows, gear.rows) ||
+      !corroboratedGear(state, gear.rows)
+    )
+      return 'STOCK_ONLY'
+    return expeditionList.stockOnly ? 'PORT_MATCHED' : 'REVALIDATED'
+  }
   const supplyConflicts = new Set()
   function separateGear(kind, path) {
     expireGearRead()
@@ -205,6 +354,8 @@ function createRuntimeState({ clock = () => performance.now() } = {}) {
   }
   const fresh = (x, now = clock()) => x && Number.isFinite(now) && now >= x.observedAt
   function clear() {
+    recovery = null
+    slotChecks = null
     if (gearRead || pending?.path === GEAR) invalidateGearRead()
     if (pending?.path === PORT && (gearRead || pending.portGear)) {
       pending.portGearInvalid = true
@@ -221,6 +372,7 @@ function createRuntimeState({ clock = () => performance.now() } = {}) {
     revision++
   }
   function reset() {
+    expeditionList = null
     invalidateGearRead()
     homeGear = null
     supplyConflicts.clear()
@@ -236,6 +388,7 @@ function createRuntimeState({ clock = () => performance.now() } = {}) {
     fullPorts = 0
   }
   function fail() {
+    expeditionList = null
     homeGear = null
     navigation.clear()
     clear()
@@ -261,6 +414,23 @@ function createRuntimeState({ clock = () => performance.now() } = {}) {
   }
   function request(d, released = null, overlap = false, unrecognized = false) {
     expireGearRead()
+    // Any mutation other than a resupply or dispatch retires the handover.
+    // A new inventory exchange always has to qualify on its own.
+    if (
+      recovery &&
+      !reads.has(d?.path) &&
+      d?.path !== PORT &&
+      !(recovery.confirmed && [delta.CHARGE, DISPATCH].includes(d?.path))
+    )
+      recovery = null
+    if ([PORT, GEAR, REQUIRE].includes(d?.path)) slotChecks = null
+    if (
+      [GEAR, REQUIRE, MASTER].includes(d?.path) ||
+      (expeditionList?.stockOnly &&
+        !reads.has(d?.path) &&
+        ![PORT, delta.CHARGE, DISPATCH].includes(d?.path))
+    )
+      expeditionList = null
     if (separateGear('request', d?.path)) {
       if (valid(d)) openGear(d)
       if (!valid(d) || gearRead !== null || blocked || desync || d.time < lastTime) {
@@ -448,6 +618,7 @@ function createRuntimeState({ clock = () => performance.now() } = {}) {
             ([k, v]) => !asset.positive(v?.detail?.api_no) || String(v.detail.api_no) !== k
           )))
     ) {
+      expeditionList = null
       clear()
       master = null
       return false
@@ -458,6 +629,34 @@ function createRuntimeState({ clock = () => performance.now() } = {}) {
     }
     master = masters.data
     const inventory = asset.gearFrom(equipment)
+    checkRecovery(state, inventory, masters.data, ships)
+    // A temporary removal or reassignment is a contradiction even if the
+    // original values reappear before the player clicks Sortie.
+    if (slotChecks) {
+      // Also reject an extra copy on a different ship or expansion slot.
+      for (const row of ships ?? []) {
+        const slots = Array.isArray(row.api_slot) ? row.api_slot : []
+        for (let index = -1; index < slots.length; index++) {
+          const id = index === -1 ? row.api_slot_ex : slots[index]
+          const seen = slotChecks.get(id)
+          if (
+            seen &&
+            typeof seen !== 'string' &&
+            (seen.ship !== row.api_id || seen.index !== index)
+          )
+            slotChecks.set(id, 'ITEM_CONFLICT')
+        }
+      }
+      for (const [id, seen] of slotChecks) {
+        if (typeof seen === 'string') continue
+        const item = info.equips?.[id],
+          ship = info.ships?.[seen.ship]
+        const attached = seen.index === -1 ? ship?.api_slot_ex : ship?.api_slot?.[seen.index]
+        if (item?.api_id !== id) slotChecks.set(id, 'MISSING_ITEM')
+        else if (attached !== id || item.api_slotitem_id !== seen.master)
+          slotChecks.set(id, 'ITEM_CONFLICT')
+      }
+    }
     // A completed list waiting for its own PORT must remain identical; an
     // observed contradiction cannot be laundered by restoring an old value.
     if (pending?.portGear && !same(pending.portGear.rows, inventory)) {
@@ -465,7 +664,18 @@ function createRuntimeState({ clock = () => performance.now() } = {}) {
       pending.portGearInvalid = true
       homeGear = null
     }
-    if (gear && !same(gear.rows, inventory)) {
+    const unchanged = gear && same(gear.rows, inventory)
+    // A changed list must not recover authority just by reverting before PORT.
+    if (
+      expeditionList &&
+      (!homeGear ||
+        gearQuarantined ||
+        attachmentConflict ||
+        member !== id(info?.basic?.api_member_id) ||
+        (!unchanged && !same(expeditionList.rows, inventory)))
+    )
+      expeditionList = null
+    if (gear && !unchanged) {
       gear = stable(state) && sameCopies(gear.rows, inventory) ? { ...gear, rows: inventory } : null
       detail = null
       revision++
@@ -539,9 +749,10 @@ function createRuntimeState({ clock = () => performance.now() } = {}) {
     homeGear = gear = matched ? { rows: a, gearTime: revision, observedAt: now } : null
     if (corroborated) attachmentConflict = false
     if (gear && !attachmentConflict) gearQuarantined = false
+    expeditionList = gear && !port?.refit && !gearQuarantined ? gear : null
     return !!gear
   }
-  function response(d, state, warm = false, untrusted = false) {
+  function response(d, state, warm = false, untrusted = false, maskingDeparture = null) {
     expireGearRead()
     if (d?.path === GEAR && valid(d) && !finishGear(d)) {
       // Ambiguous/unmatched responses may finish a current slot, but cannot
@@ -655,6 +866,17 @@ function createRuntimeState({ clock = () => performance.now() } = {}) {
       master = same(a, b) ? a : null
       return !!master
     }
+    // Only the separate masking observer may bind to a paired, corroborated
+    // sortie start. No PORT, inventory or request-verification evidence is created.
+    if (
+      !member &&
+      !blocked &&
+      !desync &&
+      maskingDeparture &&
+      paired?.path === '/kcsapi/api_req_map/start' &&
+      maskingDeparture === id(state.info?.basic?.api_member_id)
+    )
+      member = maskingDeparture
     const now = clock()
     if (d.path === PORT || d.path === REQUIRE) {
       if (!observeAccount(state, d.body, true)) {
@@ -762,6 +984,16 @@ function createRuntimeState({ clock = () => performance.now() } = {}) {
             observedAt: now,
           }
         : null
+      if (recovery) {
+        if (
+          port &&
+          member === recovery.member &&
+          same(recovery.slots, attachments(port.ships)) &&
+          corroboratedGear(state, recovery.list.rows)
+        )
+          recovery.confirmed = true
+        else recovery = null
+      }
       if (port) {
         if (paired?.portGear) {
           const a = paired.portGear,
@@ -779,6 +1011,7 @@ function createRuntimeState({ clock = () => performance.now() } = {}) {
               observedAt: a.observedAt,
               matchedPort: revision,
             }
+            expeditionList = gear
           } else {
             retireConflictingGear()
             paired.portGearInvalid = true
@@ -804,6 +1037,14 @@ function createRuntimeState({ clock = () => performance.now() } = {}) {
           }
         }
         if (gear) homeGear = gear
+        else if (
+          !gearRead &&
+          !gearDebt &&
+          !gearQuarantined &&
+          !attachmentConflict &&
+          !paired?.portGearInvalid
+        )
+          slotChecks = captureSlots(state.info)
         // A missed passive reply must not block the next complete home port.
         // Reads opened during this refresh still have to finish.
         for (const [path, entry] of navigation) if (entry.beforePort) navigation.delete(path)
@@ -1008,6 +1249,12 @@ function createRuntimeState({ clock = () => performance.now() } = {}) {
     observeStock,
     separateGear,
     moveGearToSide,
+    checkSlot,
+    confirmExpeditionPort,
+    expeditionGear,
+    checkpoint,
+    resume,
+    recoveredRows,
   })
 }
 module.exports = Object.freeze({
@@ -1017,7 +1264,10 @@ module.exports = Object.freeze({
   GEAR,
   MASTER,
   readPaths: Object.freeze([...reads]),
+  passiveAdvanceRead: (path) =>
+    path === '/kcsapi/api_get_member/material' || path === '/kcsapi/api_get_member/ndock',
   startupPath: (path) => startupPaths.has(path),
+  observedEndpoint: (path) => observedEndpoints.has(path),
   recognized: (path) =>
     startupPaths.has(path) ||
     reads.has(path) ||

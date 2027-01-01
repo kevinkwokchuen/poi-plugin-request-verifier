@@ -28,6 +28,9 @@ const registry = Object.freeze([
   item.goal,
   item.ribbon,
   expedition,
+  require('../rules/expedition-requirements.cjs'),
+  require('../rules/expedition-great-success.cjs'),
+  ...require('../rules/readiness.cjs').rules,
 ])
 // Evaluate only explicitly supplied, enabled player rules.
 function select(action, settings) {

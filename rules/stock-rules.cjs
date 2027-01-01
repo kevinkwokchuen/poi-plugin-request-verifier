@@ -2,7 +2,7 @@
 // Check collection membership and total owned quantities independently of acquisition routes.
 const { SHIP_ACTION, GEAR_ACTION, MOD_ACTION } = require('../bridge/request-interpreter.cjs')
 const { positive } = require('../engine/asset-projection.cjs')
-const { attachments } = require('./disposal-rules.cjs')
+const { attachments, attachmentReferences } = require('./disposal-rules.cjs')
 const acq = require('../engine/equipment-acquisition.cjs')
 const shipAcq = require('../engine/ship-acquisition.cjs')
 const { typeLabel } = require('../engine/master-data.cjs')
@@ -24,7 +24,7 @@ const index = (rows) =>
   new Set(rows.map((r) => r.id)).size === rows.length
     ? new Map(rows.map((r) => [r.id, r]))
     : null
-function impact(action, state, kind, settings) {
+function impact(action, state, kind, settings, positiveOnly = false) {
   const ships = index(state?.assets?.port),
     gear = index(state?.assets?.gear)
   const all = kind === 'ship' ? ships : gear
@@ -33,18 +33,31 @@ function impact(action, state, kind, settings) {
   if (selected.size !== action.ids.length) return null
   const direct = new Set(),
     possible = new Set()
+  let incomplete = false
   if ([SHIP_ACTION, MOD_ACTION].includes(action.action)) {
     for (const id of selected) {
       const s = ships.get(id)
-      if (!s) return null
+      if (!s) {
+        if (!positiveOnly) return null
+        incomplete = true
+        continue
+      }
       if (kind === 'ship') {
         direct.add(id)
         continue
       }
       const ids = attachments(s)
-      if (!ids) return null
+      if (!ids) {
+        if (!positiveOnly) return null
+        incomplete = true
+        continue
+      }
       for (const item of ids) {
-        if (!gear.has(item) || possible.has(item)) return null
+        if (!gear.has(item) || possible.has(item)) {
+          if (!positiveOnly) return null
+          incomplete = true
+          continue
+        }
         possible.add(item)
       }
     }
@@ -53,16 +66,28 @@ function impact(action, state, kind, settings) {
       const seen = new Set()
       for (const s of ships.values()) {
         const ids = attachments(s)
-        if (!ids) return null
-        for (const item of ids) {
-          if (seen.has(item) || !gear.has(item)) return null
+        if (!ids) {
+          if (!positiveOnly) return null
+          incomplete = true
+        }
+        // Malformed rows can contradict a selected attachment, never add one.
+        for (const item of ids ?? attachmentReferences(s)) {
+          if (seen.has(item) || !gear.has(item)) {
+            if (!positiveOnly) return null
+            incomplete = true
+            possible.delete(item)
+          }
           seen.add(item)
         }
       }
     }
   } else if (action.action === GEAR_ACTION && kind === 'gear') {
     for (const id of selected) {
-      if (!gear.has(id)) return null
+      if (!gear.has(id)) {
+        if (!positiveOnly) return null
+        incomplete = true
+        continue
+      }
       direct.add(id)
     }
   } else return null
@@ -76,7 +101,7 @@ function impact(action, state, kind, settings) {
     for (const id of possible) direct.add(id)
     possible.clear()
   }
-  return { all: [...all.values()], direct, possible }
+  return { all: [...all.values()], direct, possible, incomplete }
 }
 // Counts all observed instances, including assigned/locked; this is NOT eligible stock.
 function bounds(i, masters) {
@@ -205,12 +230,12 @@ const shipAcquisition = Object.freeze({
   id: 'SHIP02',
   actions: shipActions,
   assess(action, state, settings) {
-    const i = impact(action, state, 'ship')
+    const i = impact(action, state, 'ship', settings, state?.initializationObservation === true)
     if (!i) return missing('SHIP02')
     const policy = shipAcq.selection(settings.shipAcquisitionSelection)
     if (!policy) return result('SHIP02', [], ['explicit ship acquisition selection unresolved'])
     const risk = [],
-      unknown = [],
+      unknown = i.incomplete ? ['matching owned evidence unavailable'] : [],
       shipLossIds = []
     for (const master of selectedMasters(i)) {
       const b = bounds(i, [master]),
@@ -237,7 +262,7 @@ const gearAcquisition = Object.freeze({
   id: 'EQ02',
   actions: gearActions,
   assess(action, state, settings) {
-    const i = impact(action, state, 'gear', settings)
+    const i = impact(action, state, 'gear', settings, state?.initializationObservation === true)
     if (!i) return missing('EQ02')
     const qualified =
       action.action === SHIP_ACTION ||
@@ -245,7 +270,7 @@ const gearAcquisition = Object.freeze({
     if (qualified && action.discard === 'RETAIN') return result('EQ02', [], [])
     const confirmedDiscard = qualified && action.discard === 'DISCARD'
     const risk = [],
-      unknown = [],
+      unknown = i.incomplete ? ['matching owned evidence unavailable'] : [],
       gearLossIds = []
     for (const master of selectedMasters(i)) {
       const b = bounds(i, [master]),

@@ -27,7 +27,7 @@ def main():
     require(meta['poiPlugin']['id'] == meta['name'], 'Plugin ID must match its package name')
     require(meta['license'] == 'MIT', 'Review the package license')
     expected = {'package.json', *meta['files']}
-    required = {'LICENSE', 'README.md', 'README.zh-CN.md', 'CHANGELOG.md',
+    required = {'LICENSE', 'README.md', 'README.en.md', 'README.zh-CN.md', 'CHANGELOG.md',
                 'NOTICE.md', 'ACKNOWLEDGEMENTS.md', 'index.cjs'}
     require(required <= expected and meta['main'] == 'index.cjs', 'Missing entry point or docs')
     tracked = subprocess.check_output(['git', 'ls-files', '-z']).decode().split('\0')

@@ -1,57 +1,24 @@
 'use strict'
-// Arrival IDs are the 1-based positions in the Poi FCD route list.
-// The diagrams use a 600 x 300 schematic grid. X is the departure point.
-const maps = {
-  '7-1': {
-    first: 'D',
-    battles: 'BCDFGHK',
-    routes: 'BA XB AC XD CE XF EG GH HI HJ HK BC DC DE FG',
-    points: {
-      X: [270, 252],
-      A: [36, 126],
-      B: [110, 218],
-      C: [132, 52],
-      D: [221, 146],
-      E: [283, 57],
-      F: [348, 170],
-      G: [383, 59],
-      H: [464, 135],
-      I: [498, 251],
-      J: [560, 181],
-      K: [550, 49],
-    },
-  },
-  '3-2': {
-    first: 'C',
-    battles: 'ACHJKL',
-    routes: 'XA AB XC ED CE EF CG GH HI GJ JK FL CA GF HF',
-    points: {
-      X: [45, 138],
-      A: [165, 138],
-      B: [188, 44],
-      C: [204, 254],
-      D: [228, 94],
-      E: [258, 173],
-      F: [330, 101],
-      G: [321, 224],
-      H: [402, 176],
-      I: [466, 130],
-      J: [482, 236],
-      K: [560, 247],
-      L: [461, 50],
-    },
-  },
-}
-for (const item of Object.values(maps)) item.routes = ['', ...item.routes.split(' ')]
-function freshFormations() {
+// Reviewed FCD arrival IDs and coordinates. The second start is Y; it is
+// displayed but never inferred from an unqualified sortie history.
+const maps = require('../data/leveling-maps.json')
+const legacyBattles = { '7-1': 'BCDFGHK', '3-2': 'ACHJKL' }
+// Retain old V13 keys for exact persisted-record compatibility only.
+// Never use these keys to authorize a retreat mask.
+const retiredRetreatKeys = ['1-5 E', '1-5 F', '4-5 B', '4-5 D', '4-5 F', '5-5 B']
+function makeFormations(battles) {
   return Object.fromEntries(
-    Object.entries(maps).map(([map, { battles }]) => [
+    Object.entries(battles).map(([map, nodes]) => [
       map,
-      Object.fromEntries([...battles].map((node) => [node, []])),
+      Object.fromEntries([...nodes].map((node) => [node, []])),
     ])
   )
 }
-function plan(s, p) {
+const legacyFormations = () => makeFormations(legacyBattles)
+const freshFormations = () =>
+  makeFormations(Object.fromEntries(Object.entries(maps).map(([map, g]) => [map, g.battles])))
+const freshRetreats = () => Object.fromEntries(retiredRetreatKeys.map((k) => [k, false]))
+function plan(s, p, retreat = false) {
   const active = s?.sortieStatus
   if (
     p?.enabled !== true ||
@@ -76,9 +43,9 @@ function plan(s, p) {
     !h.every(Number.isSafeInteger)
   )
     return null
-  if (id === '52' && p.retreat52 && ['0,2,3', '0,1,16,3'].includes(h.join(',')))
+  if (retreat && id === '52' && p.retreat52 && ['0,2,3', '0,1,16,3'].includes(h.join(',')))
     return { retreat: '5-2 C' }
-  if (id === '75' && p.retreat75 && h.join(',') === '0,1') return { retreat: '7-5 A' }
+  if (retreat && id === '75' && p.retreat75 && h.join(',') === '0,1') return { retreat: '7-5 A' }
   const map = id[0] + '-' + id[1],
     graph = maps[map]
   if (!graph) return null
@@ -88,7 +55,8 @@ function plan(s, p) {
     if (!edge || edge[0] !== node) return null
     node = edge[1]
   }
-  const allowed = graph.battles.includes(node) && p.formations[map][node]
+  if (retreat) return null
+  const allowed = graph.battles.includes(node) && p.formations?.[map]?.[node]
   return allowed?.length ? { map, node, allowed } : null
 }
-module.exports = { maps, freshFormations, plan }
+module.exports = { maps, legacyFormations, freshFormations, freshRetreats, plan }

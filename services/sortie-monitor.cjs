@@ -1,6 +1,7 @@
 'use strict'
 // One in-memory record per game connection. Only the original, paired start
 // establishes fleet identity. A new cell invalidates the previous result.
+const { issue } = require('../rules/readiness.cjs')
 const dc = require('../rules/damage-control.cjs')
 const { terminalMove } = require('../rules/terminal-moves.cjs')
 const { scanTaiha } = require('../rules/taiha.cjs')
@@ -39,8 +40,8 @@ function uncertain(m) {
     complete: false,
     final: null,
     pathVerified: false,
+    phaseBound: false,
     observedSlots: null,
-    known: new Map(),
     escape: null,
     pairDeck: false,
     earlyDeck: null,
@@ -121,7 +122,7 @@ function roster(stock, targets) {
   }
   return { decks, rows }
 }
-function start(stock, action, assets) {
+function start(stock, action) {
   const portFlag = stock.sortie?.combinedFlag,
     deck = action.deckId
   if (![0, 1, 2, 3].includes(portFlag) || ![1, 2, 3, 4].includes(deck) || (portFlag && deck === 2))
@@ -148,7 +149,10 @@ function start(stock, action, assets) {
     observed: health,
     escaped: [],
     visit: 0,
-    ...dc.inventory(r.rows, stock, assets),
+    // Slot capacity is fixed for this roster throughout the sortie.
+    slotCounts: new Map(
+      r.rows.filter(Boolean).map(({ id }) => [id, stock.info.ships[id].api_slotnum])
+    ),
   }
 }
 function bound(m, stock) {
@@ -200,6 +204,7 @@ function arrive(m, stock, body, first) {
     observedSlots: null,
     choice: null,
     phases: 0,
+    phaseBound: false,
     time: null,
     finished: false,
     complete: transit && carry,
@@ -208,6 +213,7 @@ function arrive(m, stock, body, first) {
     escape: null,
     final: null,
     resultMatched: false,
+    retreatRank: null,
     resultHealth: null,
     verifiedHealth: null,
     refreshDamage: null,
@@ -222,6 +228,7 @@ function arrive(m, stock, body, first) {
     radarPhase: false,
     route: body.api_next === 1 && body.api_select_route == null,
     event: body.api_event_id,
+    eventKind: body.api_event_kind,
   }
 }
 function model(result, m) {
@@ -272,7 +279,7 @@ function conflictingReadHP(m, health) {
   })
   return values.some(hp) ? values : null
 }
-function evidence(m, stock, d) {
+function evidence(m, stock, d, responseOK = false) {
   const { path, body: b } = d,
     s = stock.sortie,
     battle = stock.battle
@@ -383,6 +390,11 @@ function evidence(m, stock, d) {
       observedSlots: null,
       health: health || null,
       phases: m.phases + 1,
+      phaseBound:
+        responseOK &&
+        (b?.api_result == null || b.api_result === 1) &&
+        exact &&
+        (!continuation || m.phaseBound === true),
       night: continuation || opening.test(path) || path === nightToDay,
       enemyCombined: m.enemyCombined || enemyCombined.test(path),
       time: stage?.time,
@@ -467,6 +479,7 @@ function evidence(m, stock, d) {
       ...m,
       finished: true,
       resultMatched: matched || radarResult,
+      retreatRank: matched && (b.api_result == null || b.api_result === 1) ? r.rank : null,
       resultHealth: ok ? m.health : null,
       verifiedHealth: ok ? m.health : m.verifiedHealth,
       complete: !!ok,
@@ -611,6 +624,31 @@ function evidence(m, stock, d) {
   // Keep a bound visit for a fresh ship refresh, but no previous clearance.
   return uncertain(m)
 }
+function battleVisit(m) {
+  return (
+    [4, 5].includes(m.event) || (m.event === 7 && Number.isInteger(m.eventKind) && m.eventKind > 0)
+  )
+}
+function retreatReady(m, stock) {
+  const result = stock.battle?.result
+  return (
+    current(m, stock) &&
+    battleVisit(m) &&
+    m.route === true &&
+    m.finished === true &&
+    m.resultMatched === true &&
+    m.resultVerified === true &&
+    m.phaseBound === true &&
+    m.phases > 0 &&
+    typeof m.retreatRank === 'string' &&
+    result?.valid === true &&
+    result.map === m.area * 10 + m.map &&
+    result.mapCell === m.node &&
+    result.time === m.time &&
+    result.rank === m.retreatRank &&
+    result.combined === (m.targets.length === 2)
+  )
+}
 function consistentPair(m, stock) {
   return (
     m.resultMatched &&
@@ -619,7 +657,7 @@ function consistentPair(m, stock) {
     m.rows.every((r, i) => !r || stock.info.ships[r.id]?.api_nowhp === m.health[i])
   )
 }
-function inspect(m, stock, action, skipTerminal, damageControl) {
+function inspect(m, stock, action, skipTerminal, damageControl, tolerance) {
   if (!m || !current(m, stock)) return { unknown: true, severe: [] }
   const result = stock.battle?.result
   const stale =
@@ -682,22 +720,129 @@ function inspect(m, stock, action, skipTerminal, damageControl) {
       action.recovery !== 0 ||
       protection.get(r.id) !== 'equipped'
   )
-  return { visit, ships, terminal, unknown, severe, protection: [...protection] }
+  return {
+    visit,
+    ships,
+    terminal,
+    unknown,
+    severe,
+    protection: [...protection],
+    ...(tolerance
+      ? { active: ships.filter((r) => !escaped.has(r.id)), activeQualified: !uncertain, decks }
+      : {}),
+  }
 }
-function assess(m, stock, action, enabled, skipTerminal, damageControl) {
-  const data = enabled
-    ? inspect(m, stock, action, skipTerminal, damageControl)
-    : { severe: [], unknown: false }
-  const confirm = data.unknown || data.severe.length > 0
+// A plugin attached mid-sortie has no paired departure. The current Redux
+// roster can expose damage, but cannot grant terminal, escape, or damage-control
+// clearance, or turn an otherwise unverified visit into an assessed safe one.
+function initialDamage(stock) {
+  const s = stock.sortie
+  const active = s?.sortieStatus
+  if (
+    !Array.isArray(active) ||
+    active.length !== 4 ||
+    active.some((v) => typeof v !== 'boolean') ||
+    ![0, 1, 2, 3].includes(s.combinedFlag) ||
+    !/^\d{2,4}$/.test(String(s.sortieMapId)) ||
+    !hp(s.currentNode) ||
+    !Array.isArray(stock.info?.fleets)
+  )
+    return null
+  const targets = [1, 2, 3, 4].filter((id) => active[id - 1])
+  if (
+    (!(targets.length === 1) &&
+      !(targets.length === 2 && targets[0] === 1 && targets[1] === 2 && s.combinedFlag)) ||
+    (targets.length === 1 && targets[0] === 1 && s.combinedFlag)
+  )
+    return null
+  const r = roster(stock, targets)
+  if (!r) return null
+  const ships = r.rows.flatMap((row) =>
+    row ? [{ ...row, hp: stock.info.ships[row.id].api_nowhp }] : []
+  )
+  const severe = scanTaiha(NEXT, { decks: r.decks, ships }, targets).severe
+  return { ships, severe }
+}
+function assess(
+  m,
+  stock,
+  action,
+  enabled,
+  skipTerminal,
+  damageControl,
+  preferences,
+  initializing = false
+) {
+  const tolerance = preferences?.MODERATE_DAMAGE || preferences?.MINOR_DAMAGE
+  const data =
+    enabled || tolerance
+      ? inspect(m, stock, action, skipTerminal, damageControl, tolerance)
+      : { severe: [], unknown: false }
+  if (enabled && initializing && data.unknown) {
+    const observed = initialDamage(stock)
+    if (observed) {
+      data.ships ??= observed.ships
+      const seen = new Set(data.severe.map((r) => r.id))
+      data.severe.push(...observed.severe.filter((r) => !seen.has(r.id)))
+    }
+  }
+  const issues = []
+  let missingEvidence = false
+  if (tolerance && !(data.terminal && skipTerminal)) {
+    for (const [flag, threshold, kind] of [
+      ['MODERATE_DAMAGE', 'moderateThreshold', 'Moderate damage'],
+      ['MINOR_DAMAGE', 'minorThreshold', 'Minor damage'],
+    ]) {
+      if (!preferences[flag]) continue
+      if (!data.activeQualified || !data.active?.length) {
+        missingEvidence = true
+        continue
+      }
+      // Each qualified living HP contributes at most once. An unresolved row
+      // may increase the count, but cannot erase an independently known warning.
+      const valid = (r) =>
+        Number.isSafeInteger(r.hp) && Number.isSafeInteger(r.max) && r.hp > 0 && r.hp <= r.max
+      const missing = data.active.filter((r) => !valid(r)).length
+      const rows = data.active.filter(
+        (r) =>
+          valid(r) &&
+          4 * r.hp > r.max &&
+          (flag === 'MODERATE_DAMAGE'
+            ? 2 * r.hp <= r.max
+            : 2 * r.hp > r.max && 4 * r.hp <= 3 * r.max)
+      )
+      if (missing && rows.length + missing >= preferences[threshold]) missingEvidence = true
+      if (rows.length >= preferences[threshold])
+        issues.push(
+          issue(kind + ': {actual} (threshold {required}).', {
+            actual: rows.length,
+            required: preferences[threshold],
+          }),
+          ...rows.map((r) =>
+            issue('{ship}: HP {hp}/{max}.', { ship: '#' + r.id, hp: r.hp, max: r.max })
+          )
+        )
+    }
+  }
+  if (missingEvidence) issues.unshift(issue('Damage tolerance evidence unavailable.', {}, true))
+  const heavyUnknown = enabled && data.unknown,
+    heavy = enabled ? data.severe : []
+  const confirm = heavyUnknown || heavy.length > 0 || issues.length > 0
   return {
     data,
     verdict: {
       kind: confirm ? 'confirm' : 'allow',
-      status: data.severe.length ? 'KNOWN_RISK' : data.unknown ? 'UNKNOWN' : 'NO_OBJECTION',
+      status:
+        heavy.length || issues.some((x) => !x.unknown)
+          ? 'KNOWN_RISK'
+          : confirm
+          ? 'UNKNOWN'
+          : 'NO_OBJECTION',
       terminal: !data.unknown && data.terminal,
       protection: new Map(data.protection),
-      severe: data.severe,
-      uncertain: data.unknown ? ['Post-battle HP or fleet unverified'] : [],
+      severe: heavy,
+      ...(issues.length ? { issues } : {}),
+      uncertain: heavyUnknown ? ['Post-battle HP or fleet unverified'] : [],
     },
   }
 }
@@ -709,6 +854,8 @@ module.exports = {
   evidence,
   assess,
   current,
+  battleVisit,
+  retreatReady,
   isResult,
   refreshPair,
   recognized,

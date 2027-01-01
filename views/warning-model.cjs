@@ -26,6 +26,35 @@ const clean = (s) =>
     .replace(/\s*#(?:\d+|\?)/g, '')
     .replace(/\s+/g, ' ')
     .trim()
+function readinessMessage(x, state) {
+  const values = { ...x.values }
+  if (
+    x.key ===
+    'Expedition {mission}: {provider} estimates Great Success at {actual}% (target {required}%).'
+  ) {
+    const formatter = new Intl.NumberFormat(L.language(), { maximumFractionDigits: 1 })
+    // The rule compares the unrounded value. A rounded-up below-target result
+    // must not look equal to the target in the warning.
+    values.actual =
+      Math.round(values.actual * 10) / 10 >= values.required
+        ? '<' + formatter.format(values.required)
+        : formatter.format(values.actual)
+    values.required = formatter.format(values.required)
+  }
+  if (/^#\d+$/.test(values.ship ?? '')) {
+    const id = Number(values.ship.slice(1))
+    const name = clean(instanceLabel(state, 'ships', id)) || t('Ship')
+    const decks = state?.projection?.decks ?? state?.assets?.fleet?.decks ?? []
+    const positions = decks.flatMap((d) =>
+      (d.slots ?? []).flatMap((x, i) => (x === id ? [{ fleet: d.id, slot: i + 1 }] : []))
+    )
+    values.ship =
+      positions.length === 1
+        ? t('Fleet {fleet}, slot {slot} - {ship}', { ...positions[0], ship: name })
+        : name
+  }
+  return t(x.key, values)
+}
 const strings = (a) => (Array.isArray(a) ? a.filter((x) => typeof x === 'string') : [])
 const strip = (s) => String(s ?? '').replace(/^[A-Z][A-Z0-9_]*:\s*/, '')
 function notices(assessment) {
@@ -301,6 +330,10 @@ function messages(assessment, a, state) {
       add(t('RV couldn’t confirm the effect or recipient.'))
   }
   for (const n of list) {
+    if (n.issues?.length) {
+      n.issues.forEach((x) => add(readinessMessage(x, state)))
+      continue
+    }
     const id = n.ruleId,
       risk = n.status === 'KNOWN_RISK',
       s = strip(n.summary),
@@ -688,6 +721,8 @@ function presentation(assessment, a, state, policy) {
           }
         )
       })
+      if (assessment.issues?.length)
+        messages.push(...new Set(assessment.issues.map((x) => readinessMessage(x, state))))
       if (assessment.terminal)
         messages.push(
           t('{route} The noncombat exception is off.', { route: L.route(assessment.terminal) })
