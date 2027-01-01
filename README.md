@@ -42,13 +42,13 @@ Request Verifier is a poi plugin that checks supported game requests before they
 **English**
 
 1. Open **Settings → Plugins** in poi.
-2. Under **Install directly from npm**, enter `poi-plugin-request-verifier@beta` for the beta or `poi-plugin-request-verifier` for stable. Install and enable the plugin.
+2. Under **Install directly from npm**, enter `poi-plugin-request-verifier`. Install and enable the plugin.
 3. Open **Request Verifier** in the main window and turn on **Verifier**. It is off by default on first installation. Select your warnings in **General**.
 
 **简体中文**
 
 1. 打开 poi 的 **设置 → 扩展程序**。
-2. 在 **直接从 npm 服务器安装** 中输入 `poi-plugin-request-verifier@beta`（预发布版）或 `poi-plugin-request-verifier`（稳定版），安装并启用插件。
+2. 在 **直接从 npm 服务器安装** 中输入 `poi-plugin-request-verifier`，安装并启用插件。
 3. 在 poi 主界面找到**防误操作**，打开开关（首次安装默认关闭），在**常规**中设置所需提醒。
 
 **On** does not guarantee that requests are being monitored. Check the status beside the switch. If protection is unavailable or data cannot be verified, check the game yourself before continuing.

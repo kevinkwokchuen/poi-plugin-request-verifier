@@ -14,7 +14,7 @@ Request Verifier is a poi plugin that helps catch mistakes such as advancing wit
 ## Install and get started
 
 1. Open **Settings → Plugins** in poi.
-2. Under **Install directly from npm**, enter `poi-plugin-request-verifier@beta` for the beta or `poi-plugin-request-verifier` for stable. Select **Install** and enable the plugin.
+2. Under **Install directly from npm**, enter `poi-plugin-request-verifier`. Select **Install** and enable the plugin.
 3. Open **Request Verifier** in the main poi window and turn on **Verifier**. It starts off on a fresh installation.
 4. Open the **General** tab to choose your warnings.
 
